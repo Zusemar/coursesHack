@@ -1,0 +1,100 @@
+package catalog
+
+import "time"
+
+type Session struct {
+	ID           string    `json:"id"`
+	Label        *string   `json:"label"`
+	StartsAt     time.Time `json:"startsAt"`
+	EndsAt       time.Time `json:"endsAt"`
+	Building     *string   `json:"building"`
+	Room         *string   `json:"room"`
+	PreviousRoom *string   `json:"previousRoom"`
+}
+
+type Viewer struct {
+	Registration *struct{} `json:"registration"`
+	Saved        bool      `json:"saved"`
+}
+
+type Activity struct {
+	ID                string     `json:"id"`
+	Type              string     `json:"type"`
+	Kind              string     `json:"kind"`
+	Title             string     `json:"title"`
+	Description       string     `json:"description"`
+	Level             *string    `json:"level"`
+	Topic             *string    `json:"topic"`
+	Audience          *string    `json:"audience"`
+	Tags              []string   `json:"tags"`
+	Eyebrow           string     `json:"eyebrow"`
+	Series            string     `json:"series"`
+	Number            string     `json:"number"`
+	Art               string     `json:"art"`
+	Color             string     `json:"color"`
+	Organizer         string     `json:"organizer"`
+	External          bool       `json:"external"`
+	ExternalURL       *string    `json:"externalUrl"`
+	SourceName        *string    `json:"sourceName"`
+	ClubID            *string    `json:"clubId"`
+	Deadline          *time.Time `json:"deadline"`
+	TeamSize          *string    `json:"teamSize"`
+	Format            *string    `json:"format"`
+	StartLabel        *string    `json:"startLabel"`
+	SeatsLeft         *int       `json:"seatsLeft"`
+	RegistrationState string     `json:"registrationState"`
+	Session           *Session   `json:"session"`
+	Viewer            Viewer     `json:"viewer"`
+	IsDemo            bool       `json:"isDemo"`
+}
+
+type TeamFinder struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	URL         string `json:"url"`
+}
+
+type ActivityDetail struct {
+	Activity
+	Sessions   []Session   `json:"sessions"`
+	TeamFinder *TeamFinder `json:"teamFinder"`
+}
+
+type Club struct {
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	Eyebrow   string   `json:"eyebrow"`
+	Summary   string   `json:"summary"`
+	About     string   `json:"about"`
+	ChatLabel *string  `json:"chatLabel"`
+	ChatURL   *string  `json:"chatUrl"`
+	Topic     *string  `json:"topic"`
+	Art       string   `json:"art"`
+	Color     string   `json:"color"`
+	Tags      []string `json:"tags"`
+	IsDemo    bool     `json:"isDemo"`
+}
+
+type ClubDetail struct {
+	Club
+	NextEvent *Activity `json:"nextEvent"`
+}
+
+type Category struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Short string `json:"short"`
+}
+
+type Section struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Items any    `json:"items"` // []Activity or []Club
+}
+
+type Listing struct {
+	Categories []Category     `json:"categories"`
+	Counts     map[string]int `json:"counts"`
+	Sections   []Section      `json:"sections"`
+	TeamFinder *TeamFinder    `json:"teamFinder"`
+}

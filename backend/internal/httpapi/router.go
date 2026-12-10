@@ -12,7 +12,7 @@ import (
 
 const healthTimeout = time.Second
 
-func NewRouter(ping func(context.Context) error) http.Handler {
+func NewRouter(ping func(context.Context) error, store catalogReader) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -34,5 +34,6 @@ func NewRouter(ping func(context.Context) error) http.Handler {
 		_ = json.NewEncoder(w).Encode(response)
 	})
 
+	mountCatalog(router, store)
 	return router
 }

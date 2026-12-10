@@ -11,9 +11,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Zusemar/coursesHack/backend/internal/catalog"
 	"github.com/Zusemar/coursesHack/backend/internal/config"
 	"github.com/Zusemar/coursesHack/backend/internal/httpapi"
 	"github.com/Zusemar/coursesHack/backend/migrations"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -28,17 +30,24 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	migrate := len(args) == 1 && args[0] == "migrate"
-	if len(args) > 0 && !migrate {
-		return errors.New("usage: itam-api [migrate]")
+	if len(args) > 1 || (len(args) == 1 && args[0] != "migrate" && args[0] != "seed-catalog") {
+		return errors.New("usage: itam-api [migrate|seed-catalog]")
 	}
 
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-	if migrate {
-		return migrations.Up(ctx, cfg.Database.ConnConfig)
+	if len(args) == 1 {
+		if args[0] == "migrate" {
+			return migrations.Up(ctx, cfg.Database.ConnConfig)
+		}
+		conn, err := pgx.ConnectConfig(ctx, cfg.Database.ConnConfig)
+		if err != nil {
+			return fmt.Errorf("connect to PostgreSQL for catalog seed: %w", err)
+		}
+		defer conn.Close(ctx)
+		return catalog.SeedDemo(ctx, conn)
 	}
 
 	startupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -56,7 +65,7 @@ func run(ctx context.Context, args []string) error {
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(pool.Ping),
+		Handler:           httpapi.NewRouter(pool.Ping, catalog.NewStore(pool)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

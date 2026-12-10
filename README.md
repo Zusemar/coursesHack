@@ -7,12 +7,17 @@ Telegram Mini App для внеучебных активностей студе�
 Выполните команды из корня репозитория с запущенным Docker.
 
 ```sh
-cp .env.example .env
-docker compose up --build --wait
-curl -i http://127.0.0.1:8080/health
+(test -f .env || cp .env.example .env) &&
+  docker compose up --build --wait &&
+  docker compose run --rm --no-deps api seed-catalog &&
+  api_addr=$(docker compose port api 8080) &&
+  curl -fsS "http://$api_addr/health" &&
+  curl -fsS "http://$api_addr/api/catalog"
 ```
 
 Compose запускает PostgreSQL 17, применяет SQL-миграции через goose и запускает API после их успешного завершения. `GET /health` возвращает `200 {"status":"ok"}` при доступной БД и `503 {"status":"unavailable"}` при потере соединения. Порты API и PostgreSQL привязаны к `127.0.0.1`. Их можно изменить через `API_PORT` и `POSTGRES_PORT` в `.env`. Пароль в `.env.example` предназначен для локальной разработки.
+
+Команда `seed-catalog` добавляет маркированные демонстрационные клубы, активности и занятия. При повторе существующие строки сохраняются. Даты взяты из моков, поэтому завершившиеся активности со временем исчезают из ленты, сохраняя доступ по прямым ссылкам. Каталог доступен гостям без заголовка `Authorization`.
 
 `docker compose down` останавливает сервисы и сохраняет данные PostgreSQL в именованном томе.
 
@@ -26,6 +31,7 @@ cd backend
 export HTTP_ADDR=127.0.0.1:8080
 export DATABASE_URL='postgres://itam:itam_local_only@127.0.0.1:5432/itam?sslmode=disable'
 go run . migrate
+go run . seed-catalog
 go run .
 ```
 
@@ -39,6 +45,16 @@ go run .
 cd backend
 go test ./...
 go vet ./...
+CATALOG_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 -run TestPostgresCatalog ./internal/catalog
+```
+
+Укажите локальную тестовую базу в `DATABASE_URL`. У роли должно быть право создать схему. Тест применяет goose в отдельной схеме и удаляет её после выполнения.
+
+```sh
+curl -fsS -G --data-urlencode 'q=дизайн' 'http://127.0.0.1:8080/api/catalog'
+curl -fsS http://127.0.0.1:8080/api/activities/design-practice
+curl -fsS http://127.0.0.1:8080/api/clubs/design-club
+curl -fsS 'http://127.0.0.1:8080/api/activities/design-practice/similar?limit=3'
 ```
 
 ## Документация
@@ -46,6 +62,7 @@ go vet ./...
 - [HTTP API и черновик продуктового контракта](docs/API.md)
 - [Предлагаемая схема PostgreSQL](docs/DATABASE.md)
 - [Аудит фронтенда и план интеграции](docs/plans/frontend-integration.md)
+- [План Catalog](docs/plans/catalog.md)
 - [План Backend Foundation](docs/plans/foundation.md)
 - [Контекст проекта и решения команды](docs/PROJECT_CONTEXT.md)
 - [Спецификации модулей](specs/README.md)

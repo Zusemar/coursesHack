@@ -1,0 +1,211 @@
+package catalog
+
+import (
+	"context"
+	"errors"
+	"os"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/Zusemar/coursesHack/backend/migrations"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func TestPostgresCatalog(t *testing.T) {
+	dsn := os.Getenv("CATALOG_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set CATALOG_TEST_DATABASE_URL to run PostgreSQL integration tests")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal("invalid CATALOG_TEST_DATABASE_URL")
+	}
+	admin, err := pgx.ConnectConfig(ctx, cfg.ConnConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close(context.Background())
+
+	schema := pgx.Identifier{"catalog_test_" + strconv.FormatInt(time.Now().UnixNano(), 10)}.Sanitize()
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := admin.Exec(cleanup, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	cfg.ConnConfig.RuntimeParams["timezone"] = "Europe/Moscow"
+	if err := migrations.Up(ctx, cfg.ConnConfig); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	store := NewStore(pool)
+
+	empty, err := store.List(ctx, "", "")
+	if err != nil || len(empty.Counts) != 5 || empty.Sections == nil || len(empty.Sections) != 0 {
+		t.Fatalf("empty listing: %+v, %v", empty, err)
+	}
+
+	_, err = pool.Exec(ctx, `
+		INSERT INTO clubs (id, title, eyebrow, summary, about, art, color, published_at)
+		VALUES ('test-club', 'Клуб', '', '', 'О вёрстке', 'arc', 'mint', now()),
+		       ('test-empty-club', 'Клуб без встреч', '', '', '', 'arc', 'mint', now());
+
+		INSERT INTO activities (id, kind, club_id, title, description, eyebrow, series, poster_number,
+		                        art, color, organizer, topic, tags, format, published_at, deadline_at, hidden_in_catalog)
+		SELECT id, kind, club_id, title, '', '', '', '01', 'arc', 'mint', 'ITAM', topic, tags, format,
+		       now() + published::interval, now() + deadline::interval, hidden
+		FROM (VALUES
+		    ('test-main', 'course', NULL, 'Курс по вёрстке', 'Дизайн', ARRAY['СЁТКА','figma'], NULL, '0 sec', '-1 day', false),
+		    ('test-match', 'meetup', NULL, 'Сетка в деле', 'ДИЗАЙН', ARRAY['сетка','сётка','FIGMA'], 'Очно', '0 sec', NULL, false),
+		    ('test-other', 'course', NULL, 'Фронтенд', NULL, ARRAY['сетка'], NULL, '0 sec', NULL, false),
+		    ('test-weak', 'course', NULL, 'Новая сетка', NULL, ARRAY['figma'], NULL, '0 sec', '1 day', false),
+		    ('test-hidden', 'meetup', 'test-club', 'Вёрстка в клубе', 'Дизайн', ARRAY['фигма','figma'], NULL, '0 sec', NULL, true),
+		    ('test-expired', 'course', NULL, 'Старый курс вёрстки', 'Дизайн', ARRAY['figma'], NULL, '0 sec', NULL, false),
+		    ('test-expired-deadline', 'course', NULL, 'Завершённый отбор', NULL, ARRAY['сетка'], NULL, '0 sec', '-1 day', false),
+		    ('test-future', 'course', NULL, 'Будущий курс вёрстки', 'Дизайн', ARRAY['figma'], NULL, '1 day', NULL, false),
+		    ('test-isolated', 'course', NULL, 'Самостоятельный курс', NULL, ARRAY[]::text[], NULL, '0 sec', NULL, false)
+		) AS fixture(id, kind, club_id, title, topic, tags, format, published, deadline, hidden);
+
+		INSERT INTO activity_sessions (id, activity_id, starts_at, ends_at)
+		SELECT id, activity_id, now() + starts::interval, now() + ends::interval
+		FROM (VALUES
+		    ('test-main-z', 'test-main', '-1 hour', '1 hour'),
+		    ('test-main-a', 'test-main', '-1 hour', '1 hour'),
+		    ('test-main-old', 'test-main', '-2 days', '-1 day'),
+		    ('test-main-next', 'test-main', '1 day', '2 days'),
+		    ('test-hidden-1', 'test-hidden', '2 hours', '3 hours'),
+		    ('test-expired-1', 'test-expired', '-2 days', '-1 day'),
+		    ('test-expired-2', 'test-expired', '-1 day', '-2 hours')
+		) AS schedule(id, activity_id, starts, ends);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("search and filters", func(t *testing.T) {
+		got, err := store.List(ctx, "ВЕРСТК", "course")
+		if err != nil || got.Counts["course"] != 1 || got.Counts["club"] != 1 ||
+			got.Counts["meetup"] != 0 || len(got.Sections) != 1 || got.Sections[0].ID != "course" {
+			t.Fatalf("filtered listing: %+v, %v", got, err)
+		}
+		if got.Sections[0].Items.([]Activity)[0].ID != "test-main" {
+			t.Fatal("incorrect course returned")
+		}
+		got, err = store.List(ctx, "оЧнО FIGMA", "")
+		if err != nil || got.Counts["meetup"] != 1 || len(got.Sections) != 1 {
+			t.Fatalf("format and tag search: %+v, %v", got, err)
+		}
+		got, err = store.List(ctx, "нет-совпадений", "")
+		if err != nil || got.Sections == nil || len(got.Sections) != 0 || got.Counts["course"] != 0 {
+			t.Fatalf("unmatched search: %+v, %v", got, err)
+		}
+		got, err = store.List(ctx, "", "")
+		if err != nil || got.Counts["course"] != 4 || got.Counts["meetup"] != 1 || got.Counts["club"] != 2 {
+			t.Fatalf("visible counts: %+v, %v", got, err)
+		}
+	})
+
+	t.Run("activity detail and sessions", func(t *testing.T) {
+		got, err := store.Activity(ctx, "test-main")
+		if err != nil || got.Session == nil || got.Session.ID != "test-main-a" ||
+			got.Session.StartsAt.Location() != time.UTC || got.Session.Room != nil ||
+			got.Number != "01" || got.Type != "course" {
+			t.Fatalf("activity preview: %+v, %v", got, err)
+		}
+		var ids []string
+		for _, session := range got.Sessions {
+			ids = append(ids, session.ID)
+		}
+		if !slices.Equal(ids, []string{"test-main-old", "test-main-a", "test-main-z", "test-main-next"}) {
+			t.Fatalf("session order: %v", ids)
+		}
+
+		got, err = store.Activity(ctx, "test-expired")
+		if err != nil || got.Session == nil || got.Session.ID != "test-expired-2" {
+			t.Fatalf("past session fallback: %+v, %v", got, err)
+		}
+		got, err = store.Activity(ctx, "test-isolated")
+		if err != nil || got.Session != nil || got.Sessions == nil || len(got.Sessions) != 0 || got.Tags == nil {
+			t.Fatalf("activity without sessions: %+v, %v", got, err)
+		}
+		for _, id := range []string{"test-future", "missing"} {
+			if _, err := store.Activity(ctx, id); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("activity %s: %v", id, err)
+			}
+		}
+	})
+
+	t.Run("club and similar", func(t *testing.T) {
+		got, err := store.Club(ctx, "test-club")
+		if err != nil || got.NextEvent == nil || got.NextEvent.ID != "test-hidden" {
+			t.Fatalf("club event: %+v, %v", got, err)
+		}
+		got, err = store.Club(ctx, "test-empty-club")
+		if err != nil || got.NextEvent != nil {
+			t.Fatalf("club without events: %+v, %v", got, err)
+		}
+		if _, err := store.Club(ctx, "missing"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("missing club: %v", err)
+		}
+		matches, err := store.Similar(ctx, "test-main", 2)
+		if err != nil || len(matches) != 2 || matches[0].ID != "test-match" || matches[1].ID != "test-weak" {
+			t.Fatalf("similar ranking: %+v, %v", matches, err)
+		}
+		matches, err = store.Similar(ctx, "test-isolated", 3)
+		if err != nil || matches == nil || len(matches) != 0 {
+			t.Fatalf("empty similar: %+v, %v", matches, err)
+		}
+		if _, err := store.Similar(ctx, "missing", 3); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("missing similar: %v", err)
+		}
+	})
+
+	t.Run("idempotent demo seed", func(t *testing.T) {
+		conn, err := pool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Release()
+		if err := SeedDemo(ctx, conn.Conn()); err != nil {
+			t.Fatal(err)
+		}
+		if err := SeedDemo(ctx, conn.Conn()); err != nil {
+			t.Fatal(err)
+		}
+		var clubs, activities, sessions int
+		err = conn.QueryRow(ctx, `
+			SELECT (SELECT count(*) FROM clubs WHERE is_demo),
+			       (SELECT count(*) FROM activities WHERE is_demo),
+			       (SELECT count(*) FROM activity_sessions s JOIN activities a ON s.activity_id = a.id WHERE a.is_demo)
+		`).Scan(&clubs, &activities, &sessions)
+		if err != nil || clubs != 2 || activities != 15 || sessions != 13 {
+			t.Fatalf("demo counts: clubs=%d, activities=%d, sessions=%d, err=%v", clubs, activities, sessions, err)
+		}
+		demo, err := store.Activity(ctx, "intern-backend")
+		if err != nil || !demo.IsDemo || demo.ExternalURL != nil || demo.SourceName == nil ||
+			demo.Session != nil || demo.RegistrationState != "external" || demo.SeatsLeft != nil {
+			t.Fatalf("external demo activity: %+v, %v", demo, err)
+		}
+		practice, err := store.Activity(ctx, "design-practice")
+		if err != nil || practice.Session == nil || value(practice.Session.Room) != "412" ||
+			value(practice.Session.PreviousRoom) != "308" || practice.RegistrationState != "disabled" {
+			t.Fatalf("demo activity with a room change: %+v, %v", practice, err)
+		}
+	})
+}

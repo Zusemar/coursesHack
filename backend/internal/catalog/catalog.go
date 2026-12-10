@@ -1,0 +1,277 @@
+package catalog
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+	"time"
+)
+
+var categories = []Category{
+	{"course", "Курсы", "Курсы"},
+	{"hackathon", "Хакатоны", "Хакатоны"},
+	{"internship", "Стажировки", "Стажировки"},
+	{"meetup", "Митапы и встречи", "Митапы"},
+	{"club", "Клубы", "Клубы"},
+}
+
+func ValidCategory(id string) bool {
+	return id == "" || slices.ContainsFunc(categories, func(c Category) bool { return c.ID == id })
+}
+
+func (s *Store) List(ctx context.Context, query, category string) (Listing, error) {
+	now := time.Now()
+	tx, err := s.snapshot(ctx)
+	if err != nil {
+		return Listing{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	activities, err := readActivities(ctx, tx, now, "", "")
+	if err != nil {
+		return Listing{}, err
+	}
+	clubs, err := readClubs(ctx, tx, now, "")
+	if err != nil {
+		return Listing{}, err
+	}
+
+	words := strings.Fields(normalize(query))
+	result := Listing{
+		Categories: slices.Clone(categories),
+		Counts:     make(map[string]int, len(categories)),
+		Sections:   make([]Section, 0, len(categories)),
+	}
+	byKind := make(map[string][]Activity)
+	for _, record := range activities {
+		if !record.visibleInList(now) {
+			continue
+		}
+		a := record.Activity
+		title := ""
+		for _, c := range categories {
+			if c.ID == a.Kind {
+				title = c.Title + " " + c.Short
+				break
+			}
+		}
+		if matches(words, a.Title, a.Description, value(a.Topic), value(a.Format), a.Organizer,
+			a.Kind, title, value(a.Level), strings.Join(a.Tags, " ")) {
+			byKind[a.Kind] = append(byKind[a.Kind], a)
+		}
+	}
+	matchingClubs := make([]Club, 0, len(clubs))
+	for _, club := range clubs {
+		if matches(words, club.Title, club.Eyebrow, club.About, club.Summary, value(club.Topic),
+			"club Клубы", strings.Join(club.Tags, " ")) {
+			matchingClubs = append(matchingClubs, club)
+		}
+	}
+	for _, c := range categories {
+		group := byKind[c.ID]
+		count := len(group)
+		var items any = group
+		if c.ID == "club" {
+			count = len(matchingClubs)
+			items = matchingClubs
+		}
+		result.Counts[c.ID] = count
+		if count > 0 && (category == "" || category == c.ID) {
+			slices.SortFunc(group, compareActivities)
+			result.Sections = append(result.Sections, Section{ID: c.ID, Title: c.Title, Items: items})
+		}
+	}
+	return result, nil
+}
+
+func (s *Store) Activity(ctx context.Context, id string) (ActivityDetail, error) {
+	records, err := readActivities(ctx, s.db, time.Now(), id, "")
+	if err != nil {
+		return ActivityDetail{}, err
+	}
+	if len(records) == 0 {
+		return ActivityDetail{}, ErrNotFound
+	}
+	return records[0].ActivityDetail, nil
+}
+
+func (s *Store) Club(ctx context.Context, id string) (ClubDetail, error) {
+	now := time.Now()
+	tx, err := s.snapshot(ctx)
+	if err != nil {
+		return ClubDetail{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	clubs, err := readClubs(ctx, tx, now, id)
+	if err != nil {
+		return ClubDetail{}, err
+	}
+	if len(clubs) == 0 {
+		return ClubDetail{}, ErrNotFound
+	}
+
+	records, err := readActivities(ctx, tx, now, "", id)
+	if err != nil {
+		return ClubDetail{}, err
+	}
+	result := ClubDetail{Club: clubs[0]}
+	for _, record := range records {
+		a := record.Activity
+		if a.Kind == "meetup" && a.IsDemo == result.IsDemo && a.Session != nil && a.Session.EndsAt.After(now) &&
+			(result.NextEvent == nil || compareActivities(a, *result.NextEvent) < 0) {
+			result.NextEvent = &a
+		}
+	}
+	return result, nil
+}
+
+func (s *Store) Similar(ctx context.Context, id string, limit int) ([]Activity, error) {
+	now := time.Now()
+	tx, err := s.snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	base, err := readActivities(ctx, tx, now, id, "")
+	if err != nil {
+		return nil, err
+	}
+	if len(base) == 0 {
+		return nil, ErrNotFound
+	}
+	records, err := readActivities(ctx, tx, now, "", "")
+	if err != nil {
+		return nil, err
+	}
+
+	baseTags := activityTags(base[0].Activity)
+	type candidate struct {
+		activity Activity
+		score    int
+	}
+	var candidates []candidate
+	for _, record := range records {
+		a := record.Activity
+		if a.ID == id || !record.visibleInList(now) {
+			continue
+		}
+		score := 0
+		for tag := range activityTags(a) {
+			if _, ok := baseTags[tag]; ok {
+				score++
+			}
+		}
+		if score > 0 {
+			candidates = append(candidates, candidate{a, score})
+		}
+	}
+	slices.SortFunc(candidates, func(a, b candidate) int {
+		if a.score != b.score {
+			return cmp.Compare(b.score, a.score)
+		}
+		return compareActivities(a.activity, b.activity)
+	})
+
+	count := min(limit, len(candidates))
+	result := make([]Activity, 0, count)
+	for _, match := range candidates[:count] {
+		result = append(result, match.activity)
+	}
+	return result, nil
+}
+
+func (r *activityRecord) prepare(now time.Time) {
+	r.Type = "event"
+	if r.Kind == "course" {
+		r.Type = "course"
+	}
+	r.RegistrationState = "disabled"
+	if r.External {
+		r.RegistrationState = "external"
+	}
+	if r.Deadline != nil {
+		deadline := r.Deadline.UTC()
+		r.Deadline = &deadline
+	}
+	var nearest, latest *Session
+	for i := range r.Sessions {
+		session := &r.Sessions[i]
+		session.StartsAt = session.StartsAt.UTC()
+		session.EndsAt = session.EndsAt.UTC()
+		if session.EndsAt.After(now) && nearest == nil {
+			nearest = session
+		}
+		if latest == nil || session.StartsAt.After(latest.StartsAt) {
+			latest = session
+		}
+	}
+	r.Session = nearest
+	if r.Session == nil {
+		r.Session = latest
+	}
+}
+
+func (r activityRecord) visibleInList(now time.Time) bool {
+	if r.hidden {
+		return false
+	}
+	if r.Session != nil {
+		return r.Session.EndsAt.After(now)
+	}
+	return r.Deadline == nil || r.Deadline.After(now)
+}
+
+func compareActivities(a, b Activity) int {
+	aDate, bDate := activityDate(a), activityDate(b)
+	switch {
+	case aDate == nil && bDate != nil:
+		return 1
+	case aDate != nil && bDate == nil:
+		return -1
+	case aDate != nil && bDate != nil && !aDate.Equal(*bDate):
+		return aDate.Compare(*bDate)
+	default:
+		return cmp.Compare(a.ID, b.ID)
+	}
+}
+
+func activityDate(a Activity) *time.Time {
+	if a.Session != nil {
+		return &a.Session.StartsAt
+	}
+	return a.Deadline
+}
+
+func activityTags(a Activity) map[string]struct{} {
+	tags := make(map[string]struct{}, len(a.Tags)+1)
+	for _, raw := range append(slices.Clone(a.Tags), value(a.Topic)) {
+		if tag := strings.TrimSpace(normalize(raw)); tag != "" {
+			tags[tag] = struct{}{}
+		}
+	}
+	return tags
+}
+
+func normalize(value string) string {
+	return strings.ReplaceAll(strings.ToLower(value), "ё", "е")
+}
+
+func matches(words []string, fields ...string) bool {
+	text := normalize(strings.Join(fields, " "))
+	for _, word := range words {
+		if !strings.Contains(text, word) {
+			return false
+		}
+	}
+	return true
+}
+
+func value(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
