@@ -1,4 +1,4 @@
-# Инфраструктурный API ITAM.Bot
+# HTTP API ITAM.Bot
 
 ## GET /health
 
@@ -11,4 +11,192 @@
 | `200 OK` | `{"status":"ok"}` | PostgreSQL отвечает на ping. |
 | `503 Service Unavailable` | `{"status":"unavailable"}` | Проверка PostgreSQL завершилась ошибкой или истекло время ожидания. |
 
-Контракт продуктовых маршрутов будет согласован после получения типов и mock JSON фронтенда.
+## Статус продуктового контракта
+
+Все маршруты `/api/…`, их правила и форматы ниже — **предложения для согласования с фронтендом**. Реализован только `GET /health`. Обязательность сценариев определяют [спецификации](../specs/README.md). Проверка текущих экранов, расхождения и порядок интеграции описаны в [плане](plans/frontend-integration.md), хранилище — в [DATABASE.md](DATABASE.md).
+
+## Общие правила черновика
+
+- JSON в camelCase, UTF-8. Для JSON-тела требуется `Content-Type: application/json`. Если тело отсутствует, клиент отправляет запрос без тела. В примерах и схемах отсутствующее значение обозначено `null`, пустые коллекции — `[]`. Любое поле схемы без `?` присутствует. Корневые ответы приведены в таблицах.
+- ID передаются строками. ID активностей, клубов и занятий — стабильные slug для ссылок (например, `design-practice`), ID регистрации — непрозрачная строка UUID, ID пользователя — строковое представление Telegram ID. Клиент не извлекает смысл из ID. Параметры `activityId` и `clubId` — slug длиной 1–100, строчные латинские буквы, цифры и одиночные дефисы-разделители.
+- Моменты — RFC 3339 с явным смещением, сервер обычно отдаёт UTC с `Z`. Моки используют `+03:00` для расписания и `Z` для действий. Календарные даты `YYYY-MM-DD` интерпретируются в `Europe/Moscow`, как в текущем клиенте. `deadline` — момент закрытия заявки, `startsAt` и `endsAt` — время проведения, `startLabel` — справочный текст. Например, `2026-12-12T19:00:00+03:00` и `2026-12-12T16:00:00Z` обозначают один момент.
+- Знак **Г** в таблицах означает гостевой доступ с опциональной авторизацией. Без заголовка запрос анонимный и `viewer` пустой по смыслу. При переданном заголовке его валидируют, при ошибке возвращают `401`. **Т** означает обязательную авторизацию Telegram.
+- Предлагаемый заголовок совпадает с [предложением frontend README](../frontend/README.md): `Authorization: tma <initData>`. Передавать исходную строку `Telegram.WebApp.initData` по HTTPS. Сервер проверяет подпись и `auth_date` с токеном бота из окружения, определяет личность по подписанному пользователю. Предлагаемые параметры: срок 24 часа от `auth_date`, погрешность будущего времени до 60 секунд, при истечении клиент предлагает заново открыть Mini App. Отдельного запроса входа и сессии в этом варианте нет. Персональные ответы и ответы с персональным `viewer` имеют `Cache-Control: private, no-store`.
+- Ошибка продукта содержит стабильный `code` для ветвления и `message` для интерфейса. Клиент отображает `401` как проблему входа, `404` как отсутствие карточки и `503` как повод повторить запрос. Пользовательские ID в теле и query для персональных операций отсутствуют.
+
+```json
+{"code":"REGISTRATION_CLOSED","message":"Приём заявок закрыт"}
+```
+
+| HTTP | Общий код | Когда применяется |
+|---|---|---|
+| 400 | `INVALID_ARGUMENT` | Некорректный параметр пути, query или JSON, отсутствующее обязательное поле либо неподдерживаемое значение. |
+| 401 | `AUTH_REQUIRED`, `AUTH_INVALID`, `AUTH_EXPIRED` | Для **Т** отсутствует заголовок или для **Г**/**Т** переданы недействительные либо просроченные данные. |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | Маршрут принимает JSON, клиент прислал тело с другим типом. |
+| 500 | `INTERNAL` | Неожиданная ошибка обработки. |
+| 503 | `UNAVAILABLE` | PostgreSQL временно недоступен при выполнении запроса. |
+
+Коды `500` и `503` применимы ко всем продуктовым маршрутам при соответствующем сбое. В таблицах перечислены остальные ошибки для каждого маршрута. `404 NOT_FOUND` для ресурса означает отсутствие доступной карточки.
+
+## Формы JSON
+
+Ниже структурные схемы для JSON-запросов и ответов. `Instant` и `LocalDate` — строки в форматах выше, `Id` — строка.
+
+```ts
+type Instant = string;
+type LocalDate = string;
+type Id = string;
+type Kind = 'course' | 'hackathon' | 'internship' | 'meetup';
+type CategoryId = Kind | 'club';
+type CalendarKind = Exclude<Kind, 'internship'>;
+type Art = 'arc' | 'rosette' | 'squares';
+type Color = 'orange' | 'lavender' | 'mint' | 'beige';
+
+type Session = {
+  id: Id; label: string | null;
+  startsAt: Instant; endsAt: Instant;
+  building: string | null; room: string | null; previousRoom: string | null;
+};
+type Registration = {
+  id: Id; activityId: Id; status: 'confirmed'; createdAt: Instant;
+};
+type SavedActivity = { activityId: Id; savedAt: Instant };
+type Viewer = { registration: Registration | null; saved: boolean };
+type TeamFinder = { title: string; description: string; url: string };
+type Activity = {
+  id: Id; type: 'course' | 'event'; kind: Kind;
+  title: string; description: string; level: string | null;
+  topic: string | null; audience: string | null; tags: string[];
+  eyebrow: string; series: string; number: string;
+  art: Art; color: Color; organizer: string; external: boolean;
+  externalUrl: string | null; sourceName: string | null; clubId: Id | null;
+  deadline: Instant | null; teamSize: string | null; format: string | null;
+  startLabel: string | null; seatsLeft: number | null;
+  registrationState: 'open' | 'closed' | 'full' | 'external' | 'disabled';
+  session: Session | null; viewer: Viewer; isDemo: boolean;
+};
+type ActivityDetail = Activity & { sessions: Session[]; teamFinder: TeamFinder | null };
+type Club = {
+  id: Id; title: string; eyebrow: string; summary: string; about: string;
+  chatLabel: string | null; chatUrl: string | null; topic: string | null;
+  art: Art; color: Color; tags: string[]; isDemo: boolean;
+};
+type ClubDetail = Club & { nextEvent: Activity | null };
+type Service = {
+  id: Id; title: string; icon: 'chat' | 'peaks' | 'book';
+  url: string | null; route: '#/catalog/club' | null;
+};
+type User = { id: Id; firstName: string; lastName: string; role: string; interests: string[] };
+type Category = { id: CategoryId; title: string; short: string };
+type Catalog = {
+  categories: Category[]; counts: Record<CategoryId, number>;
+  sections: ({ id: 'club'; title: string; items: Club[] }
+           | { id: Kind; title: string; items: Activity[] })[];
+  teamFinder: TeamFinder | null;
+};
+type Recommendation = {
+  activity: Activity; score: number;
+  reasons: { type: 'interest' | 'deadline' | 'soon'; weight: number; text: string }[];
+};
+type Home = {
+  upcoming: Activity | null; featured: Activity | null; services: Service[];
+  newEvents: Activity[]; recommendations: Recommendation[];
+  hasPreferences: boolean; campus: string;
+};
+type CalendarItem = {
+  id: Id; activityId: Id; title: string; kind: CalendarKind; color: Color;
+  startsAt: Instant; endsAt: Instant; building: string | null;
+  room: string | null; previousRoom: string | null;
+  mine: boolean; saved: boolean; status: 'registered' | null;
+};
+type Deadline = {
+  id: Id; activityId: Id; title: string; kind: CalendarKind;
+  date: Instant; mine: boolean;
+};
+type Calendar = { items: CalendarItem[]; deadlines: Deadline[]; next: Activity | null };
+type Wrapped = {
+  period: 'month' | 'semester' | 'all'; from: LocalDate; to: LocalDate;
+  registrations: number; saves: number;
+  byTopic: { topic: string; count: number }[];
+  isDemo: boolean;
+};
+```
+
+`Activity.type` вычисляется из `kind` для совместимости с UI. `session` — ближайшее занятие, которое ещё не закончилось, или последнее известное занятие для прошедшей карточки, или `null`. При одинаковом времени порядок задаёт ID. `sessions` отсортирован по `startsAt`, затем ID. У `Home.upcoming` и `Calendar.next` в `session` помещается именно ближайшее незавершённое занятие выбранной личной записи. У `Home.featured` всегда есть незавершённое занятие. `ClubDetail.nextEvent` — ближайшая незавершённая встреча клуба, при её отсутствии — `null`. Дата, место, ссылка и прежняя аудитория могут быть неизвестны. `number` остаётся строкой, включая ведущий ноль. `role` — текст для экрана профиля, например «Участник ITAM».
+
+У гостя `viewer` равен `{"registration":null,"saved":false}`. В переходном HTTP-адаптере можно локально добавить `viewer.attendance: null` для совместимости деструктуризации. Место занятия показывается актуальным для всех, `previousRoom` берётся из последнего подтверждённого изменения аудитории. В контенте демо `isDemo: true`; маркировка должна быть видна пользователю на карточках и в сводке. `externalUrl`, `chatUrl` и ссылки сервисов отдавать только при подтверждённом адресе. Для сервиса с неизвестным адресом оба назначения могут быть `null`; UI потребуется состояние «ссылка недоступна». Так же обрабатываются пустой `chatUrl` и `teamFinder`.
+
+## Первый срез. Каталог и карточки
+
+| Метод и URL | Авторизация | Параметры и JSON запроса | Успех, JSON ответа | Ошибки |
+|---|---|---|---|---|
+| `GET /api/catalog` | Г | Query `q` — строка до 120 символов, по умолчанию пустая. `category` — `CategoryId`, отсутствующая или пустая означает все. Без тела. | `200 Catalog` | `400 INVALID_ARGUMENT`, `401` |
+| `GET /api/activities/{activityId}` | Г | Путь `activityId`. Без query и тела. | `200 ActivityDetail` | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND` |
+| `GET /api/clubs/{clubId}` | Г | Путь `clubId`. Без query и тела. | `200 ClubDetail` | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND` |
+| `GET /api/activities/{activityId}/similar` | Г | Путь `activityId`, query `limit` — целое 1–12, по умолчанию 3. Без тела. | `200 Activity[]` | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND` |
+
+Для небольшого каталога демо предлагается выдача без пагинации. Секции упорядочены как в моках: `course`, `hackathon`, `internship`, `meetup`, `club`. `counts` содержит все пять ключей, учитывает `q` и отражает объём категорий до применения фильтра `category`. Пустые секции пропускаются. Поиск без совпадений даёт `200` и пустой `sections`. Черновое правило поиска: регистр и «ё/е» игнорируются, все слова запроса должны встретиться как подстроки в названии, описании, теме, формате, организаторе, категории, уровне, тегах или тексте клуба. Моковый эвристический обрез суффиксов оставлен для обсуждения. Порядок активностей — ближайшее расписание или дедлайн при отсутствии расписания, без даты в конце, при равенстве по ID. Для клубов — по названию и ID.
+
+Прошедшие активности скрываются из выдачи, если все занятия завершились или у карточки без занятий истёк дедлайн. Активности без дат остаются допустимыми. Прямые ссылки на опубликованные карточки продолжают работать, включая встречи, скрытые из каталога и доступные из клуба. Для «Похожего» предлагается порядок по числу общих нормализованных тегов и темы, затем порядок каталога. `200 []` означает отсутствие похожих у доступной карточки.
+
+## Профиль и личные действия
+
+| Метод и URL | Авторизация | Параметры и JSON запроса | Успех, JSON ответа | Ошибки |
+|---|---|---|---|---|
+| `GET /api/me` | Т | Без параметров и тела. | `200 User`; профиль создаётся или обновляет имя идемпотентно при валидном входе. | `401` |
+| `GET /api/interest-options` | Г | Без параметров и тела. При включении редактирования интересов. | `200 string[]`, например `["Дизайн","Figma","Backend"]`. | `401` |
+| `PUT /api/me/interests` | Т | Без параметров. JSON `{"interests":["Дизайн","Figma"]}`; до 20 значений из справочника, повторы схлопываются. `{"interests":[]}` очищает выбор. | `200 string[]` — сохранённый выбор в порядке справочника. | `400 INVALID_ARGUMENT`, `401`, `415 UNSUPPORTED_MEDIA_TYPE` |
+| `POST /api/activities/{activityId}/registrations` | Т | Путь `activityId`. Без query и тела. | `201 Registration` при создании, `200 Registration` с тем же ID и временем при повторе действующей записи. | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND`, `409 EXTERNAL`, `409 REGISTRATION_CLOSED`, `409 REGISTRATION_FULL`, `409 REGISTRATION_DISABLED` |
+| `DELETE /api/activities/{activityId}/registrations/me` | Т | Путь `activityId`. Без query и тела. | `200 {"ok":true}` для отмены или повторного запроса, пока активность доступна. | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND` |
+| `PUT /api/activities/{activityId}/saved/me` | Т | Путь `activityId`. Без query и тела. | `201 SavedActivity` впервые, `200 SavedActivity` с тем же временем при повторе. | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND` |
+| `DELETE /api/activities/{activityId}/saved/me` | Т | Путь `activityId`. Без query и тела. | `200 {"ok":true}` при удалении либо отсутствии сохранения у доступной активности. | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND` |
+
+Предложение для первого сценария записи: записываем на активность целиком, включая её занятия. Для новой записи нужны внутренняя опубликованная активность с включённой записью, хотя бы одно занятие с `startsAt > now`, незакрытый дедлайн при его наличии и свободное место, если задана вместимость. При исчерпанном лимите сервер возвращает `409 REGISTRATION_FULL`; при `now >= deadline` либо отсутствии будущего занятия — `409 REGISTRATION_CLOSED`; для внешней активности — `409 EXTERNAL`; для внутренней с выключенной записью — `409 REGISTRATION_DISABLED`. Для повтора действующей записи проверяется доступность карточки, затем возвращается существующее подтверждение, даже если набор уже закрыт. Отмена относится к текущему пользователю, освобождает место и оставляет сохранение в планах. После отмены новая успешная запись получает новый ID. Реальный workflow «по заявке» остаётся за пределами черновика. `seatsLeft` — вычисляемый остаток для интерфейса, `null` при отсутствии лимита. Действие сохранения доступно на опубликованной активности, включая внешнюю, и не оформляет заявку у организатора. Сохранённая стажировка остаётся сохранённой на карточке, календарь её исключает.
+
+```json
+{"id":"f1915aa0-fd12-44cd-a3ea-a614b2238306","activityId":"design-practice","status":"confirmed","createdAt":"2026-12-11T13:00:00Z"}
+```
+
+```json
+{"activityId":"design-practice","savedAt":"2026-12-11T13:05:00Z"}
+```
+
+## Главная, календарь и рекомендации
+
+| Метод и URL | Авторизация | Параметры и JSON запроса | Успех, JSON ответа | Ошибки |
+|---|---|---|---|---|
+| `GET /api/home` | Г | Без параметров и тела. | `200 Home`. У гостя `upcoming: null`, `hasPreferences: false`, `recommendations: []`. | `401` |
+| `GET /api/me/calendar` | Т | Query `from` и `to` обязательны, `LocalDate`, обе границы включены, `from <= to`, максимум 31 календарный день. Без тела. | `200 Calendar` | `400 INVALID_ARGUMENT`, `401` |
+| `GET /api/me/suggestions` | Т | Без параметров и тела. Клубы по интересам при включённом блоке профиля. | `200 Club[]` | `401` |
+| `GET /api/me/recommendations` | Т | Query `limit` — целое 1–20, по умолчанию 6. Самостоятельный маршрут нужен при отдельной загрузке подборки. Без тела. | `200 Recommendation[]` | `400 INVALID_ARGUMENT`, `401` |
+| `POST /api/me/recommendations/{activityId}/feedback` | Т | Путь `activityId`. JSON `{"action":"not_interested"}` или `{"action":"undo"}`. | `200 {"ok":true}`; оба действия повторяемы. | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND`, `415 UNSUPPORTED_MEDIA_TYPE` |
+
+Главная отдаёт ближайшую подтверждённую запись либо выбранный редакционный курс, максимум четыре ближайших публичных события и до шести рекомендаций. Предлагаемый источник `featured` — настройка каталога с запасным выбором ближайшего курса. `hasPreferences` означает непустой список интересов. Если рекомендации пока выключены, `recommendations: []`. Для ITAM-сервисов достаточно массива `services` в `Home`.
+
+Интервал календаря в запросе переводится в полуоткрытый диапазон от полуночи `from` до полуночи после `to` по Москве. Матч занятия: `startsAt < rangeEnd` и `endsAt > rangeStart`; конец ровно в полночь не занимает следующий день. Дедлайн входит, если `rangeStart <= date < rangeEnd`. Занятия сортируются по началу и ID, дедлайны по моменту и ID. Публичная афиша включает внутренние опубликованные активности, видимые в каталоге; личная часть добавляет сохранённые и подтверждённые активности, кроме стажировок. Одно занятие — один `CalendarItem` с ID занятия; разные занятия курса — разные элементы. `mine` означает наличие записи или сохранения. `saved` и `status: "registered"` сохраняют смысл каждого действия независимо. ID дедлайна — `{activityId}-deadline`, поле `mine` вычисляется так же. `next` — ближайшее незавершённое занятие с подтверждённой записью независимо от диапазона запроса, либо `null`. Пустой личный календарь может включать публичную афишу; клиент уже фильтрует её по `mine`.
+
+```json
+{
+  "items": [
+    {"id":"design-practice-1","activityId":"design-practice","title":"Дизайн на практике","kind":"course","color":"orange","startsAt":"2026-12-12T16:00:00Z","endsAt":"2026-12-12T17:30:00Z","building":"Корпус Б","room":"412","previousRoom":"308","mine":true,"saved":true,"status":"registered"}
+  ],
+  "deadlines": [],
+  "next": null
+}
+```
+
+Пример показывает сохранённую запись из прошлого диапазона, когда дальнейших занятий у пользователя нет. Рекомендации предлагается строить по интересам, близкому дедлайну и времени проведения. Для профиля без интересов подборка пуста. Скрытие убирает карточку из персональной подборки до undo, действующие регистрации исключаются. Каталог и «Похожее» остаются доступны независимо от персональной подборки. Предлагаемое ранжирование — сумма весов совпадения интереса (3), ближайшего дедлайна (1.2) и старта (0.6) в следующие семь суток. Причины упорядочены по весу, карточки — по убыванию оценки, затем порядку каталога. Вариант не опирается на демо-историю и посещения.
+
+## Wrapped. Кандидат после согласования метрик
+
+| Метод и URL | Авторизация | Параметры и JSON запроса | Успех, JSON ответа | Ошибки |
+|---|---|---|---|---|
+| `GET /api/me/stats` | Т | Query `period=month\|semester\|all`, по умолчанию `semester`. Без тела. | `200 Wrapped` | `400 INVALID_ARGUMENT`, `401` |
+
+Предварительно предлагаем считать действующие регистрации и сохранения, созданные внутри периода, группируя их по теме. Действия обоих видов на одной карточке дают по одному в соответствующем счётчике; в `byTopic.count` считаются различные активности по теме, карточки без темы в разбивку не входят. `month` — текущий календарный месяц; `semester` — период из академического календаря, границы предстоит получить; `all` — с даты создания профиля. `from` и `to` включительны в Москве, `to` не позже текущей даты. `isDemo` отражает выбранный набор данных, включая пустую сводку демо. Демо и реальные агрегаты формируются раздельно. Эта форма потребует изменить отображение `#/stats` и секций профиля: текущее UI ждёт посещения, часы, серию, цель, тепловую карту и достижения.
+
+```json
+{"period":"month","from":"2026-12-01","to":"2026-12-11","registrations":1,"saves":2,"byTopic":[{"topic":"Дизайн","count":2}],"isDemo":true}
+```
+
+Чекин, QR, история посещений и `GET /api/me/schedule` для быстрого чекина остаются в моках. Полноценная админка, RBAC и внешние интеграции не входят в этот продуктовый контракт. Для уведомлений сначала нужны решение о канале, триггерах и объёме демо. Полный список развилок приведён в [плане интеграции](plans/frontend-integration.md#на-согласование).

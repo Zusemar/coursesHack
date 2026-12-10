@@ -43,7 +43,9 @@ go vet ./...
 
 ## Документация
 
-- [Контракт GET /health](docs/API.md)
+- [HTTP API и черновик продуктового контракта](docs/API.md)
+- [Предлагаемая схема PostgreSQL](docs/DATABASE.md)
+- [Аудит фронтенда и план интеграции](docs/plans/frontend-integration.md)
 - [План Backend Foundation](docs/plans/foundation.md)
 - [Контекст проекта и решения команды](docs/PROJECT_CONTEXT.md)
 - [Спецификации модулей](specs/README.md)
