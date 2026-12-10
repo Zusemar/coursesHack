@@ -1,0 +1,13 @@
+{
+  "name": "itam-courses-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Кликабельное демо мини-приложения ITAM.Courses на моковых данных",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs 5173"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
