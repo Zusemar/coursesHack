@@ -2,9 +2,10 @@
 // что ожидаются от бэкенда. Состояние участника хранится в localStorage.
 
 import { mockData as data } from './mock-data.js';
+import { education as edu } from './mock-education.js';
 import { dayKey, addDays, weekStart, todayKey, diffDays, shortDate } from '../format.js';
 
-const STORAGE_KEY = 'itam.courses.demo.v3';
+const STORAGE_KEY = 'itam.courses.demo.v4';
 const LATENCY_MS = 150;
 const DAY_MS = 24 * 60 * 60 * 1000;
 let memory = null;
@@ -20,13 +21,22 @@ const ok = value => new Promise(resolve => setTimeout(() => resolve(structuredCl
 const fail = (code, message) => new Promise((_, reject) => setTimeout(() => reject(new ApiError(code, message)), LATENCY_MS));
 
 function emptyState() {
-  return { registrations: [], attendances: [], interests: [...data.user.interests], hidden: [] };
+  return {
+    registrations: [], attendances: [], interests: [...data.user.interests], hidden: [],
+    // Учёба: на старте демо участник уже на курсе Frontend (видно по истории посещений).
+    enrollments: ['frontend'],
+    submissions: {},
+    creditApps: structuredClone(edu.credits.applications),
+    mentorRequests: [],
+    plans: [],
+    feedback: [],
+  };
 }
 
 function load() {
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (stored?.registrations && stored?.attendances && stored?.interests) return { hidden: [], ...stored };
+    if (stored?.registrations && stored?.attendances && stored?.interests) return { ...emptyState(), ...stored };
   } catch {
     // хранилище недоступно
   }
@@ -64,10 +74,29 @@ function viewSession(session, registered) {
   };
 }
 
+// Запись на урок есть, если участник записан на сам урок или на весь курс.
+function registrationFor(activity, state) {
+  const own = state.registrations.find(item => item.activityId === activity.id);
+  if (own) return own;
+  if (activity.courseId && state.enrollments.includes(activity.courseId)) {
+    return { id: `enr-${activity.courseId}`, activityId: activity.id, status: 'confirmed', via: 'course', courseId: activity.courseId };
+  }
+  return null;
+}
+const isRegistered = (state, activityId) => {
+  const activity = data.activities.find(item => item.id === activityId);
+  return Boolean(activity && registrationFor(activity, state));
+};
+const courseRef = id => { const c = edu.courses.find(item => item.id === id); return c ? { id: c.id, title: c.title } : null; };
+
+// Где проходит активность: в МИСИС (ITAM, клубы, институты) или у внешнего организатора.
+export const originOf = item => ({ scope: item.external ? 'external' : 'misis', name: item.organizer ?? 'ITAM' });
+
 function viewActivity(activity, state = load()) {
-  const registration = state.registrations.find(item => item.activityId === activity.id) ?? null;
+  const registration = registrationFor(activity, state);
+  const planned = state.plans.includes(activity.id);
   const attendance = state.attendances.find(item => item.activityId === activity.id) ?? null;
-  return { ...activity, session: viewSession(activity.session, registration), viewer: { registration, attendance } };
+  return { ...activity, course: activity.courseId ? courseRef(activity.courseId) : null, origin: originOf(activity), session: viewSession(activity.session, registration), viewer: { registration, attendance, planned } };
 }
 
 // Сортировка: по началу, а стажировки (без занятия) — по дедлайну.
@@ -113,6 +142,7 @@ export async function getHome() {
     services: data.services,
     newEvents,
     recommendations: recommend(state).slice(0, 6),
+    homework: openHomework(state).slice(0, 2),
     hasPreferences: state.interests.length > 0 || data.history.length > 0,
     campus: data.campus,
   });
@@ -120,22 +150,28 @@ export async function getHome() {
 
 // GET /api/catalog?q=&category=course|hackathon|internship|meetup|club
 // Ответ: секции по категориям в фиксированном порядке и счётчики для чипов.
-export function getCatalog({ query = '', category = '' } = {}) {
+export function getCatalog({ query = '', category = '', scope = '' } = {}) {
   const state = load();
   const activities = data.activities
-    .filter(item => !item.hiddenInCatalog && isUpcoming(item))
+    .filter(item => !item.hiddenInCatalog && item.kind !== 'course' && isUpcoming(item))
+    .filter(item => !scope || originOf(item).scope === scope)
     .filter(item => matches([item.title, item.description, item.level, item.topic, item.organizer, categoryTitle(item.kind), item.tags.join(' ')].join(' '), query))
     .map(item => viewActivity(item, state))
     .sort(byStart);
-  const clubs = data.clubs.filter(club => matches([club.title, club.about, club.summary, 'клуб', club.tags.join(' ')].join(' '), query));
+  const clubs = data.clubs.filter(() => scope !== 'external').filter(club => matches([club.title, club.about, club.summary, 'клуб', club.tags.join(' ')].join(' '), query));
 
-  const byCategory = id => (id === 'club' ? clubs : activities.filter(item => item.kind === id));
+  // Курсы — отдельные сущности с уроками, как на платформе ITAM Education.
+  const courses = edu.courses
+    .filter(course => matches([course.title, course.about, course.topic, course.level, 'курс', course.tags.join(' ')].join(' '), query))
+    .map(course => viewCourse(course, state))
+    .filter(() => scope !== 'external');
+  const byCategory = id => (id === 'club' ? clubs : id === 'course' ? courses : activities.filter(item => item.kind === id));
   const counts = Object.fromEntries(data.categories.map(item => [item.id, byCategory(item.id).length]));
   const sections = data.categories
     .filter(item => !category || item.id === category)
     .map(item => ({ id: item.id, title: item.title, items: byCategory(item.id) }))
     .filter(section => section.items.length);
-  return ok({ categories: data.categories, counts, sections, teamFinder: data.teamFinder });
+  return ok({ categories: data.categories, counts, sections, teamFinder: data.teamFinder, wins: data.wins });
 }
 
 // GET /api/activities/:id
@@ -196,7 +232,7 @@ export function getCalendar({ from, to }) {
     .filter(item => item.session && item.kind !== 'internship')
     .map(item => viewActivity(item, state))
     .filter(item => inRange(item.session.startsAt, item.session.endsAt))
-    .filter(item => item.viewer.registration || !item.hiddenInCatalog)
+    .filter(item => item.viewer.registration || item.viewer.planned || !item.hiddenInCatalog)
     .map(item => ({
       id: item.session.id,
       activityId: item.id,
@@ -208,8 +244,9 @@ export function getCalendar({ from, to }) {
       building: item.session.building,
       room: item.session.room,
       previousRoom: item.session.previousRoom,
-      mine: Boolean(item.viewer.registration),
-      status: item.viewer.attendance ? 'attended' : item.viewer.registration ? 'registered' : null,
+      mine: Boolean(item.viewer.registration || item.viewer.planned),
+      external: Boolean(item.external),
+      status: item.viewer.attendance ? 'attended' : item.viewer.registration ? 'registered' : item.viewer.planned ? 'planned' : null,
     }));
 
   // Прошлые посещения из истории, чтобы при листании назад неделя не была пустой.
@@ -225,9 +262,13 @@ export function getCalendar({ from, to }) {
     .filter(item => item.deadline && item.kind !== 'internship')
     .filter(item => dayKey(item.deadline) >= from && dayKey(item.deadline) <= to)
     .map(item => ({
-      id: `${item.id}-deadline`, activityId: item.id, title: item.title, kind: item.kind, date: item.deadline,
-      mine: state.registrations.some(reg => reg.activityId === item.id),
+      id: `${item.id}-deadline`, activityId: item.id, href: `#/activity/${item.id}`, title: item.title, kind: item.kind, date: item.deadline,
+      mine: isRegistered(state, item.id) || state.plans.includes(item.id),
     }));
+  // Дедлайны заданий по курсам, на которые записан участник (кроме уже сданных).
+  openHomework(state)
+    .filter(hw => hw.deadline && dayKey(hw.deadline) >= from && dayKey(hw.deadline) <= to)
+    .forEach(hw => deadlines.push({ id: `${hw.id}-deadline`, activityId: null, href: `#/homework/${hw.id}`, title: hw.title, kind: 'homework', date: hw.deadline, mine: true }));
 
   const next = data.activities
     .filter(item => item.session)
@@ -243,7 +284,7 @@ export function checkIn({ activityId, code }) {
   const activity = data.activities.find(item => item.id === activityId);
   if (!activity?.session) return fail('NOT_FOUND', 'Занятие не найдено');
   const state = load();
-  if (!state.registrations.some(item => item.activityId === activityId)) return fail('NOT_REGISTERED', 'Сначала запишись на занятие');
+  if (!isRegistered(state, activityId)) return fail('NOT_REGISTERED', 'Сначала запишись на занятие');
   const existing = state.attendances.find(item => item.activityId === activityId);
   if (existing) return ok(existing);
   if (String(code).trim() !== activity.session.checkinCode) return fail('WRONG_CODE', 'Код не подошёл. Проверь его у организатора');
@@ -290,9 +331,8 @@ function visitLog(state) {
     title: item.title, kind: item.kind, topic: item.topic, startsAt: item.startsAt,
     hours: item.hours ?? (new Date(item.endsAt) - new Date(item.startsAt)) / 3.6e6, attended: item.attended,
   }));
-  const live = state.registrations
-    .map(reg => data.activities.find(item => item.id === reg.activityId))
-    .filter(item => item?.session)
+  const live = data.activities
+    .filter(item => item.session && registrationFor(item, state))
     .map(item => {
       const attended = state.attendances.some(att => att.activityId === item.id);
       const passed = new Date(item.session.endsAt) < now();
@@ -378,7 +418,7 @@ function recommend(state, { exclude = [] } = {}) {
 
   return data.activities
     .filter(item => !item.hiddenInCatalog && isUpcoming(item))
-    .filter(item => !state.registrations.some(reg => reg.activityId === item.id))
+    .filter(item => !registrationFor(item, state))
     .filter(item => !state.hidden.includes(item.id) && !exclude.includes(item.id))
     .map(item => {
       const tags = [normalize(item.topic), ...item.tags.map(normalize)];
@@ -431,6 +471,236 @@ export function sendRecommendationFeedback(activityId, action = 'not_interested'
   if (action === 'not_interested') state.hidden.push(activityId);
   save(state);
   return ok({ ok: true });
+}
+
+// ---------- Учёба: курсы ITAM Education ----------
+// Курс объединяет уроки (активности с courseId) и задания. Запись на курс
+// добавляет все его уроки в расписание, а дедлайны заданий — в полосу дедлайнов.
+
+function courseLessons(courseId, state) {
+  return data.activities.filter(item => item.courseId === courseId).map(item => viewActivity(item, state)).sort(byStart);
+}
+
+function homeworkView(hw, state) {
+  const course = courseRef(hw.courseId);
+  const enrolled = state.enrollments.includes(hw.courseId);
+  const submission = state.submissions[hw.id] ?? (enrolled && hw.demoStatus ? hw.demoStatus : null);
+  const overdue = Boolean(hw.deadline && new Date(hw.deadline) < now() && !submission);
+  return { ...hw, demoStatus: undefined, course, enrolled, submission, status: submission?.status ?? (overdue ? 'overdue' : 'open') };
+}
+
+function openHomework(state) {
+  return edu.homeworks
+    .filter(hw => state.enrollments.includes(hw.courseId))
+    .map(hw => homeworkView(hw, state))
+    .filter(hw => hw.status === 'open')
+    .sort((a, b) => new Date(a.deadline ?? '2100-01-01') - new Date(b.deadline ?? '2100-01-01'));
+}
+
+function viewCourse(course, state) {
+  const lessons = courseLessons(course.id, state);
+  const enrolled = state.enrollments.includes(course.id);
+  const nextLesson = lessons.find(isUpcoming) ?? null;
+  const attended = course.pastLessons.filter(item => data.history.find(h => h.id === item.historyId)?.attended).length
+    + lessons.filter(item => item.viewer.attendance).length;
+  return {
+    ...course, kind: 'course', enrolled, nextLesson,
+    progress: { attended, done: course.pastLessons.length + lessons.filter(item => !isUpcoming(item)).length, total: course.lessonsTotal },
+  };
+}
+
+// GET /api/courses/:id — курс с уроками и заданиями
+export function getCourse(id) {
+  const course = edu.courses.find(item => item.id === id);
+  if (!course) return fail('NOT_FOUND', 'Курс не найден');
+  const state = load();
+  const view = viewCourse(course, state);
+  const past = course.pastLessons.map(item => {
+    const h = data.history.find(x => x.id === item.historyId);
+    return { title: item.title, startsAt: item.startsAt, past: true, attended: h ? h.attended : null };
+  });
+  const homeworks = edu.homeworks.filter(hw => hw.courseId === id).map(hw => homeworkView(hw, state));
+  return ok({ ...view, lessons: courseLessons(id, state), pastLessons: past, homeworks, platformUrl: `${edu.platformUrl}/c/2026/autumn/${id}` });
+}
+
+// POST /api/courses/:id/enrollment
+export function enroll(courseId) {
+  const course = edu.courses.find(item => item.id === courseId);
+  if (!course) return fail('NOT_FOUND', 'Курс не найден');
+  if (!course.enrollmentOpen) return fail('CLOSED', 'Набор на курс закрыт');
+  const state = load();
+  if (!state.enrollments.includes(courseId)) state.enrollments.push(courseId);
+  save(state);
+  return ok({ courseId, enrolled: true });
+}
+
+// DELETE /api/courses/:id/enrollment
+export function leaveCourse(courseId) {
+  const state = load();
+  state.enrollments = state.enrollments.filter(id => id !== courseId);
+  save(state);
+  return ok({ courseId, enrolled: false });
+}
+
+// GET /api/me/courses — мои курсы с прогрессом, ближайшим уроком и открытыми заданиями
+export function listMyCourses() {
+  const state = load();
+  return ok(edu.courses.filter(course => state.enrollments.includes(course.id)).map(course => ({
+    ...viewCourse(course, state),
+    openHomework: openHomework(state).filter(hw => hw.courseId === course.id).length,
+  })));
+}
+
+// GET /api/homeworks/:id
+export function getHomework(id) {
+  const hw = edu.homeworks.find(item => item.id === id);
+  return hw ? ok(homeworkView(hw, load())) : fail('NOT_FOUND', 'Задание не найдено');
+}
+
+// POST /api/homeworks/:id/submissions { answer }
+export function submitHomework(id, { answer }) {
+  const hw = edu.homeworks.find(item => item.id === id);
+  if (!hw) return fail('NOT_FOUND', 'Задание не найдено');
+  if (!String(answer ?? '').trim()) return fail('EMPTY', 'Добавьте ответ или ссылку');
+  const state = load();
+  if (!state.enrollments.includes(hw.courseId)) return fail('NOT_ENROLLED', 'Сначала запишитесь на курс');
+  state.submissions[id] = { status: 'submitted', answer: String(answer).trim(), submittedAt: new Date().toISOString() };
+  save(state);
+  return ok(homeworkView(hw, state));
+}
+
+// ---------- Перезачёт предметов ----------
+
+const CREDIT_STATUS = {
+  draft: 'Черновик', review: 'На рассмотрении', changes: 'Нужны правки', approved: 'Принято', rejected: 'Отклонено',
+};
+
+// GET /api/credits/options — типы, соревнования (в том числе хакатоны из ваших посещений) и правила
+export function getCreditOptions() {
+  const attendedHacks = data.history.filter(item => item.attended && item.kind === 'hackathon').map(item => item.title);
+  return ok({
+    types: edu.credits.types,
+    fromVisits: attendedHacks,
+    competitions: [...new Set([...attendedHacks, ...edu.credits.competitions])],
+    rules: edu.credits.rules,
+    statuses: CREDIT_STATUS,
+  });
+}
+
+// GET /api/credits — мои заявки
+export function listCreditApplications() {
+  const state = load();
+  return ok(state.creditApps.slice().sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)).map(app => ({ ...app, statusLabel: CREDIT_STATUS[app.status] })));
+}
+
+// GET /api/credits/:id
+export function getCreditApplication(id) {
+  const app = load().creditApps.find(item => item.id === id);
+  return app ? ok({ ...app, statusLabel: CREDIT_STATUS[app.status] }) : fail('NOT_FOUND', 'Заявка не найдена');
+}
+
+// POST /api/credits (новая) или PUT /api/credits/:id; submit: true отправляет комиссии
+export function saveCreditApplication(draft, { submit = false } = {}) {
+  const state = load();
+  if (submit) {
+    const missing = [];
+    if (!draft.type) missing.push('тип достижения');
+    if (!String(draft.competition ?? '').trim()) missing.push('соревнование');
+    if (!String(draft.result ?? '').trim()) missing.push('результат');
+    if (!draft.proofs?.length) missing.push('подтверждение');
+    if (missing.length) return fail('INVALID', `Заполните: ${missing.join(', ')}`);
+  }
+  const app = {
+    id: draft.id ?? `cr-${Date.now().toString(36)}`,
+    type: draft.type ?? null,
+    competition: String(draft.competition ?? '').trim(),
+    result: String(draft.result ?? '').trim(),
+    contribution: String(draft.contribution ?? '').trim(),
+    proofs: draft.proofs ?? [],
+    semester: 'Осень 2026',
+    status: submit ? 'review' : 'draft',
+    comment: submit ? 'Заявка у комиссии. Ответ придёт сюда и в бот.' : '',
+    updatedAt: new Date().toISOString(),
+  };
+  state.creditApps = [app, ...state.creditApps.filter(item => item.id !== app.id)];
+  save(state);
+  return ok({ ...app, statusLabel: CREDIT_STATUS[app.status] });
+}
+
+// ---------- Менторская программа ----------
+
+// GET /api/mentors?q=&direction=
+export function listMentors({ query = '', direction = '' } = {}) {
+  return ok(edu.mentors
+    .filter(m => !direction || m.directions.includes(direction))
+    .filter(m => matches([m.name, m.role, m.experience, m.directions.join(' '), m.topics.join(' ')].join(' '), query))
+    .sort((a, b) => Number(b.accepting) - Number(a.accepting)));
+}
+
+// GET /api/mentors/program
+export function getMentorProgram() {
+  return ok(edu.mentorProgram);
+}
+
+// GET /api/mentors/:id
+export function getMentor(id) {
+  const mentor = edu.mentors.find(item => item.id === id);
+  return mentor ? ok(mentor) : fail('NOT_FOUND', 'Ментор не найден');
+}
+
+// POST /api/mentor-requests { mentorId | null, goal, details }
+export function sendMentorRequest({ mentorId = null, goal, details }) {
+  if (!goal) return fail('INVALID', 'Выберите, с чем нужна помощь');
+  if (String(details ?? '').trim().length < 10) return fail('INVALID', 'Опишите запрос хотя бы парой предложений');
+  const mentor = mentorId ? edu.mentors.find(item => item.id === mentorId) : null;
+  if (mentor && !mentor.accepting) return fail('CLOSED', 'Ментор сейчас не принимает заявки');
+  const state = load();
+  const request = {
+    id: `mr-${Date.now().toString(36)}`, mentorId, mentorName: mentor?.name ?? null, goal, details: String(details).trim(),
+    status: 'review', statusLabel: 'У координатора', createdAt: new Date().toISOString(),
+  };
+  state.mentorRequests = [request, ...state.mentorRequests];
+  save(state);
+  return ok(request);
+}
+
+// GET /api/me/mentor-requests
+export function listMentorRequests() {
+  return ok(load().mentorRequests);
+}
+
+// ---------- Планы ----------
+// «В планы» — сохранить событие без записи, как в ITAM.Bot. Для внешних событий это
+// единственный способ увидеть их в расписании: записываются они у организатора.
+
+// PUT /api/me/plans/:activityId
+export function addToPlans(activityId) {
+  if (!data.activities.some(item => item.id === activityId)) return fail('NOT_FOUND', 'Событие не найдено');
+  const state = load();
+  if (!state.plans.includes(activityId)) state.plans.push(activityId);
+  save(state);
+  return ok({ activityId, planned: true });
+}
+
+// DELETE /api/me/plans/:activityId
+export function removeFromPlans(activityId) {
+  const state = load();
+  state.plans = state.plans.filter(id => id !== activityId);
+  save(state);
+  return ok({ activityId, planned: false });
+}
+
+// ---------- Обратная связь и апелляции ----------
+
+// POST /api/feedback { type: 'idea' | 'bug' | 'appeal', text, subject? }
+export function sendFeedback({ type, text, subject = null }) {
+  if (!['idea', 'bug', 'appeal'].includes(type)) return fail('INVALID', 'Выберите тип обращения');
+  if (String(text ?? '').trim().length < 5) return fail('INVALID', 'Напишите пару слов');
+  const state = load();
+  const item = { id: `fb-${Date.now().toString(36)}`, type, subject, text: String(text).trim(), createdAt: new Date().toISOString() };
+  state.feedback.push(item);
+  save(state);
+  return ok(item);
 }
 
 // ---- Только для демо ----

@@ -35,7 +35,11 @@ npm start
 | 03 | Карточка: когда, где, дедлайн заявки, команда, формат; запись или переход к организатору; для хакатонов «Найти команду в TeamFinder»; блок «Похожее» | `#/activity/:id` |
 | 04 | Расписание: сетка «Неделя / 3 дня / День» как в Google Календаре и Школе 21 и режим «Список». Мои записи, афиша ITAM пунктиром, полоса «весь день» для хакатонов и дедлайнов, линия «сейчас». Сверху ближайшая запись с переносом аудитории и кнопкой QR | `#/my` |
 | 05 | После сканирования QR: «Вы на занятии», что дальше | `#/visit/:id` |
-| 06 | Профиль: «Моя активность» (посещения, часы, серия недель, доля дошедших записей, цель месяца), интересы, последние посещения | `#/profile` |
+| 06 | Профиль: сводка «Моя активность» (ведёт в статистику), «Мои курсы» с прогрессом, вход в перезачёт и менторство, интересы | `#/profile` |
+| — | Курс ITAM Education: прогресс, задания, ближайшие уроки, прошедшие уроки, запись на весь курс | `#/course/:id` |
+| — | Задание: срок, описание, отправка ответа, статус и оценка | `#/homework/:id` |
+| — | Перезачёт: мои заявки со статусами, правила; форма из трёх шагов (тип, соревнование и результат, подтверждения), черновик или отправка комиссии | `#/credits`, `#/credits/new`, `#/credits/:id` |
+| — | Менторство ITAM.Alumni: «опишите запрос — подберём», фильтр по направлению, менторы; карточка ментора и заявка | `#/mentors`, `#/mentor/:id`, `#/mentor-request/:id?` |
 | — | Статистика: период, тепловая карта посещений, темы, форматы, достижения, история по месяцам | `#/stats` |
 | 07 | Клуб и переход в чат | `#/club/:id` |
 | 08 | Главная для участника: ближайшее занятие и «Подобрали для вас» | `#/` после записи |
@@ -44,7 +48,36 @@ npm start
 
 Сценарий: Главная → карточка «Дизайн на практике» → «Записаться на занятие» → «Расписание» с переносом Б-308 → Б-412 → кнопка «QR» → «Вы на занятии» → «Открыть профиль», где появилось посещение.
 
-QR-сканер открывается в мобильном Telegram. В браузере и Telegram Desktop вместо него показывается шторка с вводом кода. В демо код подсказан (кнопка «Подставить»). Состояние хранится в `localStorage` под ключом `itam.courses.demo.v3`. Его сбрасывает «Сбросить демо-данные» в профиле.
+QR-сканер открывается в мобильном Telegram. В браузере и Telegram Desktop вместо него показывается шторка с вводом кода. В демо код подсказан (кнопка «Подставить»). Состояние хранится в `localStorage` под ключом `itam.courses.demo.v4`. Его сбрасывает «Сбросить демо-данные» в профиле.
+
+### ITAM Education, перезачёт и менторство внутри мини-аппа
+
+Education bot (`@itatmisis_edu_bot`) сейчас присылает уведомления о новых уроках, переносах и заданиях и выдаёт код входа на `edu.itatmisis.ru`. В мини-аппе это не отдельный раздел, а часть существующих вкладок:
+
+- **Каталог → Курсы**: курсы платформы (названия как на `edu.itatmisis.ru`, осень 2026). Запись идёт на весь курс: все уроки попадают в «Расписание», сроки заданий — в полосу дедлайнов («Сдать: …»).
+- **Главная**: блок «Задания» с ближайшими несданными заданиями.
+- **Карточка урока**: ссылка на курс, кнопка «Записаться на курс».
+- **Профиль**: «Мои курсы» с прогрессом; записи уроков и материалы остаются на платформе (ссылка внизу страницы курса).
+- Бот остаётся каналом уведомлений: «урок перенесён», «задание проверено», «ответ комиссии».
+
+Перезачёт и менторство — две строки в профиле; плитка «Менторы» на главной ведёт в раздел. Новых вкладок нет, длинные пояснения свёрнуты («Правила перезачёта», «Как это работает»).
+
+### В МИСИС и вне вуза
+
+Каждая активность получает `origin: { scope: 'misis' | 'external', name }`. В МИСИС — всё, что проходит в университете: ITAM, клубы, институты (например, «Ярмарка стажировок ИКН»). Вне вуза — события и стажировки внешних организаторов. Как это видно в интерфейсе:
+
+- **Каталог**: переключатель «Все · В МИСИС · Вне вуза» над категориями. Категории без событий в выбранной области прячутся (вне вуза нет курсов и клубов).
+- **Строки**: у внешних событий плашка «↗ Вне МИСИС».
+- **Карточка**: пункт «Организатор» с пометкой «В МИСИС» или «Вне МИСИС: регистрация на сайте организатора».
+- **Расписание**: внешние события попадают сюда через «Добавить в планы» и отмечены стрелкой ↗.
+
+### Перенесено из ITAM.Bot и с itatmisis.ru
+
+- **«Добавить в планы»** для хакатонов и митапов: событие появляется в расписании пунктирной рамкой без записи. Для внешних событий это единственный способ держать их в своём расписании.
+- **Диплинки**: `?startapp=activity_<id>` (а также `course_`, `homework_`, `club_`, `mentor_`, `mentors`, `credits`, `catalog_`, `schedule`, `profile`) открывает нужный экран. Кнопка «Открыть мероприятие» в сообщении бота может вести прямо в карточку. В Telegram параметр берётся из `initDataUnsafe.start_param`.
+- **Обратная связь**: «Идея / Ошибка / Оспорить посещение» в профиле. На странице курса у пропущенного урока есть кнопка «Оспорить», и шторка открывается уже с этим уроком.
+- **Клубы**: все семь клубов с itatmisis.ru (Хакатон, Дизайн, AI Knowledge, GameDev, Робототехника, ACM, CTF).
+- **Победы**: во вкладке «Хакатоны» — «275 призовых результатов с 2021 года», последние победы с сайта и кнопка «Засчитать свою победу в учёбу», которая ведёт в перезачёт.
 
 Что добавлено сверх макета, потому что в нём этого нет: недельная сетка расписания, категории каталога, статистика, рекомендации с объяснением, шторка ввода кода, выбор интересов по «+ Добавить», отмена записи, карточки событий по шаблону экрана 03.
 
@@ -94,10 +127,26 @@ frontend/
 | `getRecommendations({ limit })` | `GET /api/me/recommendations?limit=` | `Recommendation[]` |
 | `sendRecommendationFeedback(id, action)` | `POST /api/me/recommendations/:activityId/feedback` с `{ action: 'not_interested' \| 'undo' }` | `{ ok: true }` |
 | `getSimilar(id)` | `GET /api/activities/:id/similar` | `Activity[]` |
+| `getCourse(id)` | `GET /api/courses/:id` | `Course` с `lessons`, `pastLessons`, `homeworks`, `platformUrl` |
+| `enroll(id)` / `leaveCourse(id)` | `POST` / `DELETE /api/courses/:id/enrollment` | `{ courseId, enrolled }` |
+| `listMyCourses()` | `GET /api/me/courses` | `Course[]` с `progress`, `nextLesson`, `openHomework` |
+| `getHomework(id)` | `GET /api/homeworks/:id` | `Homework` |
+| `submitHomework(id, { answer })` | `POST /api/homeworks/:id/submissions` | `Homework` со `submission` |
+| `getCreditOptions()` | `GET /api/credits/options` | `{ types, competitions, fromVisits, rules, statuses }` |
+| `listCreditApplications()` / `getCreditApplication(id)` | `GET /api/credits`, `GET /api/credits/:id` | `CreditApplication[]` / `CreditApplication` |
+| `saveCreditApplication(draft, { submit })` | `POST /api/credits` или `PUT /api/credits/:id` | `CreditApplication`; `submit: true` → статус `review` |
+| `getMentorProgram()` | `GET /api/mentors/program` | `{ title, about, steps, directions, goals }` |
+| `listMentors({ query, direction })` / `getMentor(id)` | `GET /api/mentors?q=&direction=`, `GET /api/mentors/:id` | `Mentor[]` / `Mentor` |
+| `sendMentorRequest({ mentorId, goal, details })` | `POST /api/mentor-requests` (`mentorId: null` — подбор координатором) | `MentorRequest` |
+| `listMentorRequests()` | `GET /api/me/mentor-requests` | `MentorRequest[]` |
+| `addToPlans(id)` / `removeFromPlans(id)` | `PUT` / `DELETE /api/me/plans/:activityId` | `{ activityId, planned }` |
+| `sendFeedback({ type, text, subject })` | `POST /api/feedback` (`type: idea \| bug \| appeal`) | `Feedback` |
 
-`getCatalog` теперь принимает `category` вместо `type`: `GET /api/catalog?q=&category=course|hackathon|internship|meetup|club` → `{ categories, counts, sections: [{ id, title, items }], teamFinder }`. `getHome` вместо `forYou` отдаёт `recommendations`.
+`getCatalog` теперь принимает `category` вместо `type` и `scope`: `GET /api/catalog?q=&category=course|hackathon|internship|meetup|club&scope=misis|external` → `{ categories, counts, sections: [{ id, title, items }], teamFinder }`. `getHome` вместо `forYou` отдаёт `recommendations`.
 
-Ошибки: `{ "code": "...", "message": "текст для пользователя" }`. Коды в моках: `NOT_FOUND`, `NOT_REGISTERED`, `WRONG_CODE`, `EXTERNAL`.
+Ошибки: `{ "code": "...", "message": "текст для пользователя" }`. Коды в моках: `NOT_FOUND`, `NOT_REGISTERED`, `WRONG_CODE`, `EXTERNAL`, `CLOSED`, `INVALID`, `EMPTY`, `NOT_ENROLLED`.
+
+Урок курса — это `Activity` с `courseId` и `lessonNumber`; у записанного на курс `viewer.registration.via === 'course'`. В `Activity` добавлены `origin` и `viewer.planned`; у `CalendarItem` — `external` и статус `planned`. Дедлайн в `getCalendar` получил поле `href` и `kind: 'homework'` для заданий. Статусы `CreditApplication`: `draft`, `review`, `changes`, `approved`, `rejected`; при `changes` в `comment` текст комиссии.
 
 ```ts
 type User = { id: string; firstName: string; lastName: string; role: string; interests: string[] };
@@ -181,3 +230,8 @@ type Recommendation = {
 - Подтверждённые ссылки: чаты клубов и страницы внешних событий и стажировок. Пока чаты ведут в ITAM.Bot, а у внешних карточек переход отключён. TeamFinder ведёт в `t.me/teamfinder_hack_bot` (из материалов ветки `amir-locals`).
 - Цель месяца (сейчас 4 посещения) и период «Семестр» (с 1 сентября) — константы демо.
 - Хакатоны, стажировки, история посещений и организаторы в моках демонстрационные.
+- ITAM Education: нужен API платформы (курсы, уроки, задания, отправка ответа) или общая авторизация по Telegram вместо кода из бота. Названия курсов взяты с публичной страницы `edu.itatmisis.ru`, уроки, задания и оценки в моках демонстрационные.
+- Перезачёт: список соревнований, правила и сроки подачи — от учебного офиса; загрузка файлов (в демо сохраняются только имена).
+- В МИСИС или вне вуза: кто проставляет `origin` (организатор при создании события или модератор) и считать ли события партнёров, проходящие в кампусе, внутренними.
+- Обратная связь и апелляции: куда приходят (чат организаторов, таблица) и как ответ возвращается пользователю.
+- Менторство: менторы в моках вымышленные. Нужны реальный список, кто координатор и куда приходят заявки.
