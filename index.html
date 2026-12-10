@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>ITAM — главная</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+      color: #f5f3f7;
+      background: #101013;
+      --surface: #1a191e;
+      --text: #f5f3f7;
+      --muted: #b9b3c0;
+      --line: #322e3a;
+      --accent: #c5acff;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    a { color: inherit; }
+    [hidden] { display: none !important; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+    .app {
+      width: min(100%, 470px);
+      min-height: 100dvh;
+      margin-inline: auto;
+      padding:
+        max(14px, env(safe-area-inset-top))
+        max(18px, env(safe-area-inset-right))
+        max(38px, env(safe-area-inset-bottom))
+        max(18px, env(safe-area-inset-left));
+      background:
+        radial-gradient(ellipse 90% 330px at 50% 190px, #3726535e, transparent),
+        linear-gradient(#ffffff07 1px, transparent 1px),
+        linear-gradient(90deg, #ffffff07 1px, transparent 1px),
+        #141316;
+      background-size: auto, 32px 32px, 32px 32px, auto;
+    }
+
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid #ffffff12; }
+    .brand { font-weight: 850; font-size: 1.55rem; letter-spacing: -.095em; }
+    .top-actions { display: flex; gap: 6px; }
+    .icon-button, .profile, .pill, .plain {
+      min-height: 44px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      color: var(--text);
+      background: transparent;
+    }
+    .icon-button { display: grid; place-items: center; width: 44px; padding: 0; color: var(--accent); }
+    .icon-button:hover, .icon-button[aria-expanded="true"], .plain:hover { border-color: var(--line); background: var(--surface); }
+    .profile, .primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 8px 13px;
+      border: 1px solid #45404e;
+      border-radius: 999px;
+      color: var(--text);
+      background: var(--surface);
+      font-size: .9rem;
+      font-weight: 640;
+      text-decoration: none;
+    }
+    .profile:hover { background: #282333; border-color: #756293; }
+    .primary { background: #f5f3f7; border-color: #f5f3f7; color: #17131c; }
+    .primary:hover { background: #dfd3f7; border-color: #dfd3f7; }
+
+    .search-icon { position: relative; display: block; width: 15px; height: 15px; border: 1.6px solid; border-radius: 50%; margin: 0 4px 4px 0; }
+    .search-icon::after { position: absolute; content: ''; width: 7px; height: 1.6px; background: currentColor; top: 11px; left: 11px; transform: rotate(45deg); transform-origin: left; }
+    .search-panel { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+    .search-panel input { width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid #50435f; border-radius: 10px; color: var(--text); background: #141217; }
+    .search-panel input::placeholder { color: var(--muted); }
+    .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .pill { padding: 4px 10px; border-color: var(--line); border-radius: 999px; font-size: .875rem; }
+    .pill[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #1c132a; }
+
+    .selector { margin: clamp(25px, 5dvh, 44px) 0 clamp(27px, 4.6dvh, 40px); touch-action: pan-y; }
+    .search-panel:not([hidden]) + .selector { display: none; }
+    .search-panel:not([hidden]) ~ section[aria-labelledby] { margin-top: 18px; }
+    .selector-row {
+      display: grid;
+      grid-template-columns: 48px minmax(0, 1fr) 48px;
+      align-items: center;
+      gap: 7px;
+      max-width: 360px;
+      margin-inline: auto;
+    }
+    .step { display: grid; place-items: center; min-height: 48px; border: 1px solid var(--line); border-radius: 50%; color: var(--accent); background: #1b1821; font-size: 1.4rem; }
+    .step:hover { background: #292035; border-color: #756293; }
+    .category {
+      position: relative;
+      isolation: isolate;
+      display: grid;
+      place-items: center;
+      width: min(100%, 208px);
+      aspect-ratio: 1;
+      margin-inline: auto;
+      padding: 10px;
+      border: 1px solid #ad86fd92;
+      border-radius: 50%;
+      background: radial-gradient(circle at 38% 22%, #7250aa, #422b64 46%, #21192f 77%);
+      box-shadow: 0 0 32px #9366f52b, inset 0 0 0 6px #e9d8ff12;
+      color: #fbf7ff;
+      user-select: none;
+    }
+    .category::before, .category::after {
+      position: absolute;
+      z-index: -1;
+      inset: 13%;
+      border: 1px solid #ede1ff23;
+      border-radius: 50%;
+      pointer-events: none;
+      content: '';
+    }
+    .category::after { inset: 22% 10%; transform: rotate(-40deg); }
+    .category h1 { margin: 0; font-size: clamp(1.5rem, 7vw, 2rem); line-height: 1.1; font-weight: 750; letter-spacing: -.05em; }
+    .positions { display: flex; justify-content: center; gap: 7px; margin-top: 17px; }
+    .positions span { width: 5px; height: 5px; border-radius: 10px; background: #645a70; }
+    .positions .current { width: 17px; background: var(--accent); }
+
+    .section-heading { display: flex; align-items: center; justify-content: space-between; min-height: 34px; gap: 8px; margin-bottom: 10px; }
+    h2 { margin: 0; font-size: 1.15rem; line-height: 1.2; font-weight: 720; letter-spacing: -.025em; }
+    .section-heading h2 { font-size: 1.4rem; font-weight: 750; }
+    .plain { padding: 0 9px; color: var(--accent); font-size: .875rem; }
+    .cards { display: grid; gap: 10px; }
+    .card {
+      position: relative;
+      display: grid;
+      align-content: start;
+      gap: 5px;
+      width: 100%;
+      min-height: 118px;
+      padding: 15px 42px 15px 16px;
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      color: var(--text);
+      background: linear-gradient(105deg, #231d2d 0%, var(--surface) 75%);
+      text-align: left;
+    }
+    .card:hover { background: #251f30; border-color: #705a90; }
+    .card::after {
+      position: absolute;
+      right: 19px;
+      top: calc(50% - 4px);
+      width: 7px;
+      height: 7px;
+      content: '';
+      border-right: 1.5px solid var(--accent);
+      border-top: 1.5px solid var(--accent);
+      transform: rotate(45deg);
+    }
+    .card-title { font-size: 1.15rem; font-weight: 720; letter-spacing: -.025em; }
+    .card-meta { color: var(--accent); font-size: .875rem; font-weight: 600; }
+    .card-description { color: var(--muted); font-size: .9375rem; line-height: 1.4; }
+    .empty { margin: 0; padding: 17px; border: 1px dashed #615166; border-radius: 14px; background: var(--surface); color: var(--muted); line-height: 1.5; }
+    .demo-note { margin: 18px 0 0; color: var(--muted); text-align: center; font-size: .8125rem; }
+
+    dialog {
+      width: min(calc(100% - 26px), 430px);
+      max-height: calc(100dvh - 26px);
+      margin: auto;
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      color: var(--text);
+      background: var(--surface);
+    }
+    dialog::backdrop { background: #08060cbd; }
+    .dialog-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .dialog-top button { font-size: 1.45rem; }
+    dialog p, dialog li { color: var(--muted); line-height: 1.5; }
+    dialog ul { padding-left: 1.25rem; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+    @media (min-width: 580px) {
+      .app { padding-inline: 25px; box-shadow: 0 0 0 1px #28252c; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <span class="brand" aria-label="ITAM">it·am</span>
+      <div class="top-actions">
+        <button class="icon-button" id="search-toggle" type="button" aria-label="Поиск" aria-controls="search-panel" aria-expanded="false"><span class="search-icon" aria-hidden="true"></span></button>
+        <button class="profile" id="profile-button" type="button">Профиль</button>
+      </div>
+    </header>
+
+    <div class="search-panel" id="search-panel" hidden>
+      <label for="query" class="sr-only">Поиск курсов и мероприятий</label>
+      <input id="query" type="search" placeholder="Курс или мероприятие" autocomplete="off" enterkeyhint="search">
+      <div class="filters" aria-label="Быстрые фильтры">
+        <button class="pill" type="button" data-filter="beginner" aria-pressed="false">Можно с нуля</button>
+        <button class="pill" type="button" data-filter="week" aria-pressed="false">На этой неделе</button>
+        <button class="pill" type="button" data-filter="evening" aria-pressed="false">После 18:00</button>
+      </div>
+    </div>
+
+    <section class="selector" id="category-selector" aria-label="Выбор раздела">
+      <div class="selector-row">
+        <button class="step" id="previous-category" type="button" aria-label="Предыдущий раздел">←</button>
+        <div class="category"><h1 id="category-title" aria-live="polite">Курсы</h1></div>
+        <button class="step" id="next-category" type="button" aria-label="Следующий раздел">→</button>
+      </div>
+      <div class="positions" aria-hidden="true"><span class="current"></span><span></span><span></span></div>
+    </section>
+
+    <section aria-labelledby="recommendation-title">
+      <div class="section-heading">
+        <h2 id="recommendation-title">Для вас</h2>
+        <button class="plain" id="reset-search" type="button" hidden>Сбросить</button>
+      </div>
+      <div class="cards" id="activity-list"></div>
+      <p class="empty" id="no-results" hidden>Ничего не найдено. Попробуй другой запрос или сними фильтр.</p>
+      <p class="sr-only" id="result-count" role="status"></p>
+    </section>
+    <p class="demo-note">Демо · данные для примера</p>
+  </main>
+
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="dialog-top">
+      <h2 id="detail-title"></h2>
+      <form method="dialog"><button class="icon-button" type="submit" aria-label="Закрыть">×</button></form>
+    </div>
+    <p id="detail-description"></p>
+    <ul id="plan-list" hidden></ul>
+    <button class="primary" id="save-plan" type="button" hidden></button>
+    <a class="primary" id="service-link" target="_blank" rel="noopener noreferrer" hidden>Открыть в Telegram</a>
+  </dialog>
+
+  <script>
+    const activities = [
+      { id: 'game-design', category: 'courses', kind: 'Курс', day: '10', time: '18:30', place: 'Б-829', title: 'Основы Game Design', level: 'Для новичков', beginner: true, week: true, tags: 'геймдев разработка игр дизайн gamedev', description: 'Придумай правила игры и собери первый прототип.' },
+      { id: 'golang', category: 'courses', kind: 'Курс', day: '11', time: '18:30', place: 'Б-835', title: 'Продвинутый Go', level: 'Для продвинутых', beginner: false, week: true, tags: 'голанг golang backend бэкенд', description: 'Разбери конкурентность, каналы и устройство серверных приложений.' },
+      { id: 'ai-agents', category: 'events', kind: 'Мастер-класс', day: '14', time: '18:00', place: 'Б-734', title: 'Мастер-класс по ИИ-агентам', level: 'Можно с нуля', beginner: true, week: false, tags: 'нейросети ai ml', description: 'Посмотри, как ИИ-агент использует инструменты и разбивает задачу на шаги.' },
+      { id: 'itam-courses', category: 'events', kind: 'Хакатон', day: '15', time: '16:15', place: 'Б-1', title: 'Хакатон ITAM.Courses', level: 'Нужна команда', beginner: false, week: false, tags: 'хакатон команда соревнование разработка', description: 'Переосмысли мини-приложение ITAM вместе с командой и покажи прототип на защите.' },
+    ];
+
+    const services = [
+      { title: 'Менторы', description: 'Выбери специалиста в ITAM.Bot или отправь координатору запрос на подбор.', url: 'https://t.me/itatmisis_bot' },
+      { title: 'Поиск команды', description: 'В TeamFinder можно найти участников по ролям и навыкам или вступить в команду.', url: 'https://t.me/teamfinder_hack_bot' },
+      { title: 'Коворкинг', description: 'Информация о пространстве, часах работы и правилах есть в разделе «Возможности» в ITAM.Bot.', url: 'https://t.me/itatmisis_bot' },
+      { title: 'База знаний', description: 'Материалы Хакатон-клуба ITAM о соревнованиях, командах и подготовке к защите.', url: 'https://t.me/itatmisis_bot' },
+    ];
+
+    const categories = [{ id: 'courses', title: 'Курсы' }, { id: 'events', title: 'События' }, { id: 'services', title: 'Сервисы' }];
+    const query = document.querySelector('#query');
+    const cards = document.querySelector('#activity-list');
+    const searchPanel = document.querySelector('#search-panel');
+    const searchToggle = document.querySelector('#search-toggle');
+    const filterButtons = [...document.querySelectorAll('[data-filter]')];
+    const selectedFilters = new Set();
+    const plans = new Set();
+    const planKey = 'coursesHack.homePrototype.plans';
+    const dialog = document.querySelector('#detail');
+    const saveButton = document.querySelector('#save-plan');
+    const planList = document.querySelector('#plan-list');
+    const serviceLink = document.querySelector('#service-link');
+    let categoryIndex = 0;
+
+    try {
+      const stored = JSON.parse(localStorage.getItem(planKey) ?? '[]');
+      if (Array.isArray(stored)) stored.forEach(id => plans.add(id));
+    } catch {
+      // The open page keeps its plans in memory if storage is unavailable.
+    }
+
+    function showDetail(title, description) {
+      document.querySelector('#detail-title').textContent = title;
+      document.querySelector('#detail-description').textContent = description;
+      planList.hidden = true;
+      saveButton.hidden = true;
+      serviceLink.hidden = true;
+      dialog.showModal();
+    }
+
+    function activityMeta(activity) {
+      return `${activity.level} · ${activity.day} дек, ${activity.time}${plans.has(activity.id) ? ' · В планах' : ''}`;
+    }
+
+    function openActivity(activity, meta) {
+      showDetail(activity.title, `${activity.day} декабря, ${activity.time} · ${activity.place}. ${activity.description}`);
+      saveButton.hidden = false;
+      saveButton.textContent = plans.has(activity.id) ? 'Убрать из планов' : 'Добавить в планы';
+      saveButton.onclick = () => {
+        if (plans.has(activity.id)) plans.delete(activity.id);
+        else plans.add(activity.id);
+
+        try {
+          localStorage.setItem(planKey, JSON.stringify([...plans]));
+        } catch {
+          // The current session still reflects the change.
+        }
+
+        saveButton.textContent = plans.has(activity.id) ? 'Убрать из планов' : 'Добавить в планы';
+        meta.textContent = activityMeta(activity);
+      };
+    }
+
+    function makeCard(title, meta, description) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'card';
+      for (const [className, content] of [['card-meta', meta], ['card-title', title], ['card-description', description]]) {
+        const line = document.createElement('span');
+        line.className = className;
+        line.textContent = content;
+        button.append(line);
+      }
+      return button;
+    }
+
+    function renderCards() {
+      const section = categories[categoryIndex];
+      const words = query.value.trim().toLocaleLowerCase('ru').split(/\s+/).filter(Boolean);
+      const isSearching = words.length > 0 || selectedFilters.size > 0;
+      document.querySelector('#recommendation-title').textContent = isSearching ? 'Результаты поиска' : 'Для вас';
+      document.querySelector('#reset-search').hidden = !isSearching;
+
+      const items = section.id === 'services' && !isSearching
+        ? services.map(service => {
+          const card = makeCard(service.title, 'ITAM', service.description);
+          card.addEventListener('click', () => {
+            showDetail(service.title, service.description);
+            serviceLink.href = service.url;
+            serviceLink.hidden = false;
+          });
+          return card;
+        })
+        : activities.filter(activity => {
+          const searchable = `${activity.title} ${activity.description} ${activity.kind} ${activity.tags}`.toLocaleLowerCase('ru');
+          return (isSearching || activity.category === section.id)
+            && words.every(word => searchable.includes(word))
+            && (!selectedFilters.has('beginner') || activity.beginner)
+            && (!selectedFilters.has('week') || activity.week)
+            && (!selectedFilters.has('evening') || activity.time > '18:00');
+        }).map(activity => {
+          const card = makeCard(activity.title, activityMeta(activity), activity.description);
+          card.addEventListener('click', () => openActivity(activity, card.querySelector('.card-meta')));
+          return card;
+        });
+
+      cards.replaceChildren(...items);
+      document.querySelector('#no-results').hidden = items.length > 0;
+      document.querySelector('#result-count').textContent = `Результатов: ${items.length}`;
+    }
+
+    function clearSearch() {
+      query.value = '';
+      selectedFilters.clear();
+      filterButtons.forEach(button => button.setAttribute('aria-pressed', 'false'));
+    }
+
+    function switchCategory(direction) {
+      categoryIndex = (categoryIndex + direction + categories.length) % categories.length;
+      document.querySelector('#category-title').textContent = categories[categoryIndex].title;
+      document.querySelectorAll('.positions span').forEach((dot, index) => dot.classList.toggle('current', index === categoryIndex));
+      clearSearch();
+      renderCards();
+    }
+
+    document.querySelector('#previous-category').addEventListener('click', () => switchCategory(-1));
+    document.querySelector('#next-category').addEventListener('click', () => switchCategory(1));
+    const selector = document.querySelector('#category-selector');
+    let swipeStart = null;
+    selector.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'touch' && !event.target.closest('button')) {
+        swipeStart = { x: event.clientX, y: event.clientY };
+      }
+    });
+    selector.addEventListener('pointercancel', () => { swipeStart = null; });
+    selector.addEventListener('pointerup', event => {
+      if (!swipeStart) return;
+      const horizontal = event.clientX - swipeStart.x;
+      const vertical = event.clientY - swipeStart.y;
+      swipeStart = null;
+      if (Math.abs(horizontal) > 45 && Math.abs(horizontal) > Math.abs(vertical)) {
+        switchCategory(horizontal < 0 ? 1 : -1);
+      }
+    });
+
+    searchToggle.addEventListener('click', () => {
+      searchPanel.hidden = !searchPanel.hidden;
+      searchToggle.setAttribute('aria-expanded', String(!searchPanel.hidden));
+      searchToggle.setAttribute('aria-label', searchPanel.hidden ? 'Поиск' : 'Закрыть поиск');
+      if (!searchPanel.hidden) query.focus();
+      else {
+        clearSearch();
+        renderCards();
+      }
+    });
+    query.addEventListener('input', renderCards);
+    query.addEventListener('keydown', event => {
+      if (event.key === 'Enter') query.blur();
+    });
+    filterButtons.forEach(button => button.addEventListener('click', () => {
+      const filter = button.dataset.filter;
+      if (selectedFilters.has(filter)) selectedFilters.delete(filter);
+      else selectedFilters.add(filter);
+      button.setAttribute('aria-pressed', String(selectedFilters.has(filter)));
+      renderCards();
+    }));
+    document.querySelector('#reset-search').addEventListener('click', () => {
+      clearSearch();
+      renderCards();
+      query.focus();
+    });
+    document.querySelector('#profile-button').addEventListener('click', () => {
+      const saved = activities.filter(activity => plans.has(activity.id));
+      showDetail('Профиль', saved.length ? 'Мои планы' : 'В планах пока пусто. Можно добавить активность из карточки.');
+      planList.replaceChildren(...saved.map(activity => {
+        const item = document.createElement('li');
+        item.textContent = `${activity.title} · ${activity.day} дек, ${activity.time}`;
+        return item;
+      }));
+      planList.hidden = saved.length === 0;
+    });
+
+    renderCards();
+  </script>
+</body>
+</html>
