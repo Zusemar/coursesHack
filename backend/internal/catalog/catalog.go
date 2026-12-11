@@ -28,7 +28,7 @@ func (s *Store) List(ctx context.Context, query, category, scope string) (Listin
 	}
 	defer tx.Rollback(ctx)
 
-	activities, err := readActivities(ctx, tx, now, "", "", "")
+	activities, err := readActivities(ctx, tx, now, "", "", "", false)
 	if err != nil {
 		return Listing{}, err
 	}
@@ -45,7 +45,7 @@ func (s *Store) List(ctx context.Context, query, category, scope string) (Listin
 	}
 	var courses []CourseDetail
 	if scope != "external" {
-		courses, err = readCourses(ctx, tx, now, "")
+		courses, err = readCourses(ctx, tx, now, "", false)
 		if err != nil {
 			return Listing{}, err
 		}
@@ -116,7 +116,10 @@ func (s *Store) List(ctx context.Context, query, category, scope string) (Listin
 }
 
 func (s *Store) Activity(ctx context.Context, id string) (ActivityDetail, error) {
-	records, err := readActivities(ctx, s.db, time.Now(), id, "", "")
+	if id == "" {
+		return ActivityDetail{}, ErrNotFound
+	}
+	records, err := readActivities(ctx, s.db, time.Now(), id, "", "", false)
 	if err != nil {
 		return ActivityDetail{}, err
 	}
@@ -142,7 +145,7 @@ func (s *Store) Club(ctx context.Context, id string) (ClubDetail, error) {
 		return ClubDetail{}, ErrNotFound
 	}
 
-	records, err := readActivities(ctx, tx, now, "", id, "")
+	records, err := readActivities(ctx, tx, now, "", id, "", false)
 	if err != nil {
 		return ClubDetail{}, err
 	}
@@ -165,14 +168,14 @@ func (s *Store) Similar(ctx context.Context, id string, limit int) ([]Activity, 
 	}
 	defer tx.Rollback(ctx)
 
-	base, err := readActivities(ctx, tx, now, id, "", "")
+	base, err := readActivities(ctx, tx, now, id, "", "", false)
 	if err != nil {
 		return nil, err
 	}
 	if len(base) == 0 {
 		return nil, ErrNotFound
 	}
-	records, err := readActivities(ctx, tx, now, "", "", "")
+	records, err := readActivities(ctx, tx, now, "", "", "", false)
 	if err != nil {
 		return nil, err
 	}
@@ -219,18 +222,18 @@ func (r *activityRecord) prepare(now time.Time) {
 		r.Type = "course"
 	}
 	r.Origin = Origin{Scope: "misis", Name: r.Organizer}
-	r.RegistrationState = "disabled"
 	if r.External {
 		r.Origin.Scope = "external"
-		r.RegistrationState = "external"
 	}
 	if r.Deadline != nil {
 		deadline := r.Deadline.UTC()
 		r.Deadline = &deadline
 	}
 	var nearest, latest *Session
+	futureSession := false
 	for i := range r.Sessions {
 		session := &r.Sessions[i]
+		futureSession = futureSession || session.StartsAt.After(now)
 		session.StartsAt = session.StartsAt.UTC()
 		session.EndsAt = session.EndsAt.UTC()
 		if session.EndsAt.After(now) && nearest == nil {
@@ -240,6 +243,7 @@ func (r *activityRecord) prepare(now time.Time) {
 			latest = session
 		}
 	}
+	r.RegistrationState = r.rules.state(now, futureSession, r.SeatsLeft)
 	r.Session = nearest
 	if r.Session == nil {
 		r.Session = latest

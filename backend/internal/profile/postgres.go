@@ -31,7 +31,7 @@ func NewStore(pool *pgxpool.Pool) *Store {
 func (s *Store) Me(ctx context.Context, identity auth.Identity) (User, error) {
 	user := User{ID: strconv.FormatInt(identity.ID, 10), Role: "Участник ITAM"}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := upsertUser(ctx, tx, identity); err != nil {
+		if err := UpsertUser(ctx, tx, identity); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `
@@ -68,7 +68,7 @@ func (s *Store) SetInterests(ctx context.Context, identity auth.Identity, labels
 
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// The upsert locks the user row, serializing concurrent replacements.
-		if err := upsertUser(ctx, tx, identity); err != nil {
+		if err := UpsertUser(ctx, tx, identity); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `
@@ -107,7 +107,8 @@ func (s *Store) SetInterests(ctx context.Context, identity auth.Identity, labels
 	return saved, nil
 }
 
-func upsertUser(ctx context.Context, tx pgx.Tx, user auth.Identity) error {
+// UpsertUser stores the verified Telegram identity in the caller's transaction.
+func UpsertUser(ctx context.Context, tx pgx.Tx, user auth.Identity) error {
 	_, err := tx.Exec(ctx, `
 		INSERT INTO users (telegram_id, first_name, last_name, telegram_auth_date)
 		VALUES ($1, $2, $3, $4)

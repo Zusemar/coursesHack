@@ -88,9 +88,9 @@ func TestAuthorizationMiddleware(t *testing.T) {
 			called := false
 			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				called = true
-				got, found := r.Context().Value(identityKey{}).(auth.Identity)
-				if got.ID != tc.wantID || found != (tc.wantID != 0) {
-					t.Fatalf("unexpected identity %+v, present %t", got, found)
+				got := auth.FromContext(r.Context())
+				if got.ID != tc.wantID {
+					t.Fatalf("unexpected identity %+v", got)
 				}
 				w.WriteHeader(http.StatusNoContent)
 			})
@@ -139,39 +139,47 @@ func TestProfileRequestValidation(t *testing.T) {
 	requireAPIError(t, profileRequest(router, "PUT", "/api/me/interests", "", ""), 401, "AUTH_REQUIRED")
 }
 
-func TestPostgresProfile(t *testing.T) {
-	dsn := os.Getenv("PROFILE_TEST_DATABASE_URL")
+func postgresTestConfig(t *testing.T, env, schemaPrefix string) *pgxpool.Config {
+	t.Helper()
+	dsn := os.Getenv(env)
 	if dsn == "" {
-		t.Skip("set PROFILE_TEST_DATABASE_URL to run PostgreSQL integration tests")
+		t.Skipf("set %s to run PostgreSQL integration tests", env)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
-		t.Fatal("invalid PROFILE_TEST_DATABASE_URL")
+		t.Fatalf("invalid %s", env)
 	}
 	admin, err := pgx.ConnectConfig(ctx, cfg.ConnConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close(context.Background())
+	t.Cleanup(func() { _ = admin.Close(context.Background()) })
 
-	schema := pgx.Identifier{"profile_test_" + strconv.FormatInt(time.Now().UnixNano(), 10)}.Sanitize()
+	schema := pgx.Identifier{schemaPrefix + "_" + strconv.FormatInt(time.Now().UnixNano(), 10)}.Sanitize()
 	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if _, err := admin.Exec(cleanup, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	if err := migrations.Up(ctx, cfg.ConnConfig); err != nil {
 		t.Fatal(err)
 	}
+	return cfg
+}
+
+func TestPostgresProfile(t *testing.T) {
+	cfg := postgresTestConfig(t, "PROFILE_TEST_DATABASE_URL", "profile_test")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)

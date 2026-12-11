@@ -38,7 +38,7 @@ func mountProfile(router chi.Router, verifier auth.Verifier, store profileStore)
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 
-		user, err := store.Me(ctx, ctx.Value(identityKey{}).(auth.Identity))
+		user, err := store.Me(ctx, auth.FromContext(ctx))
 		writeProfileResult(w, user, err)
 	})
 	protected.Put("/api/me/interests", func(w http.ResponseWriter, r *http.Request) {
@@ -68,7 +68,7 @@ func mountProfile(router chi.Router, verifier auth.Verifier, store profileStore)
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 
-		saved, err := store.SetInterests(ctx, ctx.Value(identityKey{}).(auth.Identity), body.Interests)
+		saved, err := store.SetInterests(ctx, auth.FromContext(ctx), body.Interests)
 		writeProfileResult(w, saved, err)
 	})
 }

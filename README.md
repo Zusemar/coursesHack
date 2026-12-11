@@ -17,7 +17,7 @@ Telegram Mini App для внеучебных активностей студе�
 
 Compose запускает PostgreSQL 17, применяет SQL-миграции через goose и запускает API после их успешного завершения. `GET /health` возвращает `200 {"status":"ok"}` при доступной БД и `503 {"status":"unavailable"}` при потере соединения. Порты API и PostgreSQL привязаны к `127.0.0.1`. Их можно изменить через `API_PORT` и `POSTGRES_PORT` в `.env`. Пароль в `.env.example` предназначен для локальной разработки.
 
-Команда `seed-catalog` добавляет маркированные демонстрационные курсы, клубы, активности и занятия из frontend-моков. При повторе существующий контент сохраняется, ранее загруженным демо-урокам добавляются недостающие связи с курсами. Даты взяты из моков. Завершившиеся мероприятия скрываются из ленты и доступны по прямым ссылкам. Курсы остаются в каталоге, а завершившиеся уроки отображаются в истории курса. Каталог доступен гостям без заголовка `Authorization`.
+Команда `seed-catalog` добавляет маркированные демонстрационные курсы, клубы, активности и занятия из frontend-моков. При повторе существующий контент сохраняется, ранее загруженным демо-урокам добавляются недостающие связи с курсами. Даты взяты из моков. Завершившиеся мероприятия скрываются из ленты и доступны по прямым ссылкам. Курсы остаются в каталоге, а завершившиеся уроки отображаются в истории курса. Каталог доступен гостям без заголовка `Authorization`. Для впервые загружаемых демо-карточек набор открыт на четырёх курсах, прямая запись включена на `go-meetup` и `career-talk` до начала встреч. Повторный seed сохраняет настройки уже существующих карточек.
 
 `docker compose down` останавливает сервисы и сохраняет данные PostgreSQL в именованном томе.
 
@@ -42,8 +42,8 @@ go run .
 ## Подключение Telegram на frontend
 
 1. Задайте `TELEGRAM_BOT_TOKEN` в окружении backend или в локальном `.env` для Compose и примените миграции. По умолчанию `APP_ENV=production`. Пустой токен оставляет доступными гостевые запросы.
-2. В HTTP-адаптере возьмите исходную строку `globalThis.Telegram?.WebApp?.initData`. Если она есть, отправляйте `Authorization: tma <initData>` при вызове `GET /api/me` и при последующих персональных запросах. Используйте HTTPS и относительные пути `/api/…` через прокси на том же origin, что и frontend.
-3. Подключите `getMe()` к `GET /api/me`, `listInterestOptions()` к `GET /api/interest-options`, `setInterests(list)` к `PUT /api/me/interests` с заголовком `Content-Type: application/json` и телом `JSON.stringify({ interests: list })`. При `401 AUTH_EXPIRED` предложите пользователю переоткрыть Mini App. Гость может запросить каталог и справочник без заголовка `Authorization`. При переключении адаптера учитывайте, что экран профиля также запрашивает статистику, курсы, перезачёты и заявки менторам. Эти вызовы пока обслуживает мок.
+2. Откройте frontend с параметром `?api=http`. Адаптер передаёт исходную `Telegram.WebApp.initData` в `Authorization: tma <initData>`. Для размещения используйте HTTPS и прокси `/api/…` на том же origin, что и frontend.
+3. Для гостевой проверки через локальный сервер frontend задайте `ITAM_API_UPSTREAM=http://127.0.0.1:8080` при запуске `npm start` из `frontend`. Этот режим открывает каталог, профиль и личные действия при валидном входе. Остальные экраны доступны в демонстрационном режиме. [Инструкция frontend](frontend/README.md#устройство)
 
 ### Локальная проверка вне Telegram
 
@@ -57,14 +57,31 @@ curl -fsS -H "Authorization: dev $DEV_AUTH_TOKEN" http://127.0.0.1:8080/api/me
 
 `dev` открывает один фиксированный локальный профиль. В production сервер отклоняет этот способ входа, а при заданном `DEV_AUTH_TOKEN` завершает запуск с ошибкой конфигурации.
 
+### Запись на активности, курсы и планы
+
+Вызовы принимают пустое тело и требуют тот же `Authorization`, что и профиль. При авторизованном чтении карточки API возвращает личный `viewer`. Для проверки воспользуйтесь активным тестовым событием с включённой записью и будущим занятием. Пример ниже использует `go-meetup` из свежего демо-набора до его начала.
+
+```sh
+api_url=http://127.0.0.1:8080/api
+auth_header="Authorization: dev $DEV_AUTH_TOKEN"
+curl -fsS -X POST -H "$auth_header" "$api_url/activities/go-meetup/registrations"
+curl -fsS -X PUT -H "$auth_header" "$api_url/activities/go-meetup/saved/me"
+curl -fsS -H "$auth_header" "$api_url/activities/go-meetup"
+curl -fsS -X POST -H "$auth_header" "$api_url/courses/frontend/enrollment"
+curl -fsS -H "$auth_header" "$api_url/me/courses"
+```
+
+Для отмены используйте `DELETE /api/activities/{activityId}/registrations/me`, `DELETE /api/activities/{activityId}/saved/me` и `DELETE /api/courses/{courseId}/enrollment` соответственно.
+
 ## Проверки
 
 ```sh
 cd backend
-go test ./...
+go test -count=1 ./...
 go test -race ./...
 go vet ./...
-CATALOG_TEST_DATABASE_URL="$DATABASE_URL" PROFILE_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 ./...
+CATALOG_TEST_DATABASE_URL="$DATABASE_URL" PROFILE_TEST_DATABASE_URL="$DATABASE_URL" \
+  REGISTRATION_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 ./...
 ```
 
 Укажите локальную тестовую базу в `DATABASE_URL`. У роли должно быть право создать схему. Интеграционные тесты применяют goose в отдельных схемах и удаляют их после выполнения.
@@ -84,6 +101,7 @@ curl -fsS 'http://127.0.0.1:8080/api/activities/design-practice/similar?limit=3'
 - [Предлагаемая схема PostgreSQL](docs/DATABASE.md)
 - [Актуальный аудит frontend и план синхронизации API](docs/plans/api-sync.md)
 - [Первоначальный аудит frontend и план интеграции](docs/plans/frontend-integration.md)
+- [План Registration, Enrollment & Plans](docs/plans/registration.md)
 - [План Auth & Profile](docs/plans/auth-profile.md)
 - [План Catalog](docs/plans/catalog.md)
 - [План Backend Foundation](docs/plans/foundation.md)

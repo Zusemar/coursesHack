@@ -15,9 +15,23 @@ type Session struct {
 	PreviousRoom *string   `json:"previousRoom"`
 }
 
+type Registration struct {
+	ID         string    `json:"id"`
+	ActivityID string    `json:"activityId"`
+	Status     string    `json:"status"`
+	CreatedAt  time.Time `json:"createdAt"`
+	Via        string    `json:"via,omitempty"`
+	CourseID   string    `json:"courseId,omitempty"`
+}
+
+type SavedActivity struct {
+	ActivityID string    `json:"activityId"`
+	SavedAt    time.Time `json:"savedAt"`
+}
+
 type Viewer struct {
-	Registration *struct{} `json:"registration"`
-	Saved        bool      `json:"saved"`
+	Registration *Registration `json:"registration"`
+	Saved        bool          `json:"saved"`
 }
 
 // MarshalJSON exposes planned as a compatibility alias of saved.
@@ -129,6 +143,12 @@ type CourseDetail struct {
 	Lessons     []Activity     `json:"lessons"`
 	PastLessons []PastLesson   `json:"pastLessons"`
 	Homeworks   []struct{}     `json:"homeworks"`
+}
+
+type MyCourse struct {
+	CourseSummary
+	Progress     CourseProgress `json:"progress"`
+	OpenHomework int            `json:"openHomework"`
 }
 
 type CourseProgress struct {

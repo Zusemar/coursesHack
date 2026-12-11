@@ -1,15 +1,12 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
 )
-
-type identityKey struct{}
 
 func authorize(verifier auth.Verifier, required bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -31,7 +28,7 @@ func authorize(verifier auth.Verifier, required bool) func(http.Handler) http.Ha
 				case err != nil:
 					writeAPIError(w, http.StatusUnauthorized, "AUTH_INVALID", "Не удалось подтвердить вход")
 				default:
-					ctx := context.WithValue(r.Context(), identityKey{}, user)
+					ctx := auth.WithIdentity(r.Context(), user)
 					next.ServeHTTP(w, r.WithContext(ctx))
 				}
 			default:

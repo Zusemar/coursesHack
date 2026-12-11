@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,6 +30,7 @@ func NewStore(db *pgxpool.Pool) *Store {
 type activityRecord struct {
 	ActivityDetail
 	hidden bool
+	rules  registrationRules
 }
 
 type querier interface {
@@ -37,16 +39,26 @@ type querier interface {
 
 // SQL scopes reads to published cards and retrieves each schedule in the same
 // statement. The projection preserves sessions without location information.
-func readActivities(ctx context.Context, db querier, now time.Time, id, clubID, courseID string) ([]activityRecord, error) {
+func readActivities(ctx context.Context, db querier, now time.Time, id, clubID, courseID string, enrolledOnly bool) ([]activityRecord, error) {
 	rows, err := db.Query(ctx, `
 		SELECT a.id, a.kind, a.title, a.description, a.level, a.topic, a.audience,
 		       a.tags, a.eyebrow, a.series, a.poster_number, a.art, a.color, a.organizer,
 		       a.external, a.external_url, a.source_name, a.club_id, a.deadline_at,
 		       a.team_size, a.format, a.start_label, a.is_demo, a.hidden_in_catalog,
 		       c.id, c.title, CASE WHEN c.id IS NOT NULL THEN a.lesson_number END,
-		       COALESCE(schedule.sessions, '[]'::jsonb)
+		       COALESCE(schedule.sessions, '[]'::jsonb),
+		       a.registration_enabled, a.course_id IS NOT NULL, a.capacity,
+		       CASE WHEN a.course_id IS NULL THEN r.id ELSE e.id END::text,
+		       CASE WHEN a.course_id IS NULL THEN r.created_at ELSE e.created_at END,
+		       saved.user_id IS NOT NULL, COALESCE(seats.used, 0)
 		FROM activities a
 		LEFT JOIN courses c ON c.id = a.course_id AND c.published_at <= $1 AND c.is_demo = a.is_demo
+		LEFT JOIN registrations r ON r.activity_id = a.id AND r.user_id = $5
+		LEFT JOIN saved_activities saved ON saved.activity_id = a.id AND saved.user_id = $5
+		LEFT JOIN course_enrollments e ON e.course_id = c.id AND e.user_id = $5
+		LEFT JOIN LATERAL (
+		    SELECT count(*) AS used FROM registrations WHERE activity_id = a.id AND a.capacity IS NOT NULL
+		) seats ON true
 		LEFT JOIN LATERAL (
 		    SELECT jsonb_agg(jsonb_build_object(
 		        'id', id, 'label', label, 'startsAt', starts_at, 'endsAt', ends_at,
@@ -55,27 +67,40 @@ func readActivities(ctx context.Context, db querier, now time.Time, id, clubID, 
 		    FROM activity_sessions WHERE activity_id = a.id
 		) schedule ON true
 		WHERE a.published_at <= $1 AND ($2 = '' OR a.id = $2) AND ($3 = '' OR a.club_id = $3)
-		    AND ($4 = '' OR c.id = $4)
-	`, now, id, clubID, courseID)
+		    AND ($4 = '' OR c.id = $4) AND (NOT $6 OR e.user_id IS NOT NULL)
+	`, now, id, clubID, courseID, auth.FromContext(ctx).ID, enrolledOnly)
 	if err != nil {
 		return nil, databaseError("query activities", err)
 	}
 
 	records, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (activityRecord, error) {
 		var record activityRecord
-		var courseTitle *string
+		var courseTitle, registrationID *string
+		var registeredAt *time.Time
+		var occupied int
 		a := &record.Activity
 		err := row.Scan(&a.ID, &a.Kind, &a.Title, &a.Description, &a.Level, &a.Topic, &a.Audience,
 			&a.Tags, &a.Eyebrow, &a.Series, &a.Number, &a.Art, &a.Color, &a.Organizer,
 			&a.External, &a.ExternalURL, &a.SourceName, &a.ClubID, &a.Deadline,
 			&a.TeamSize, &a.Format, &a.StartLabel, &a.IsDemo, &record.hidden,
-			&a.CourseID, &courseTitle, &a.LessonNumber, &record.Sessions)
+			&a.CourseID, &courseTitle, &a.LessonNumber, &record.Sessions,
+			&record.rules.enabled, &record.rules.courseLesson, &record.rules.capacity,
+			&registrationID, &registeredAt, &a.Viewer.Saved, &occupied)
 		if err != nil {
 			return activityRecord{}, err
 		}
 		if a.CourseID != nil {
 			a.Course = &CourseRef{ID: *a.CourseID, Title: *courseTitle}
 		}
+		if registrationID != nil {
+			registration := Registration{ID: *registrationID, ActivityID: a.ID, Status: "confirmed", CreatedAt: registeredAt.UTC()}
+			if a.CourseID != nil {
+				registration.Via, registration.CourseID = "course", *a.CourseID
+			}
+			a.Viewer.Registration = &registration
+		}
+		record.rules.external, record.rules.deadline = a.External, a.Deadline
+		a.SeatsLeft = record.rules.seatsLeft(occupied)
 		record.prepare(now)
 		return record, nil
 	})

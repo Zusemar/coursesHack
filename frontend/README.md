@@ -95,12 +95,20 @@ frontend/
     telegram.js       BackButton, вибрация, ссылки, QR-сканер
     format.js         даты по-русски, экранирование
     api/
-      index.js        точка подмены: реэкспортирует mock-api.js
+      index.js        выбирает режим данных
+      http-api.js     адаптер реализованных маршрутов Go API
       mock-api.js     асинхронные методы с формами будущего API
       mock-data.js    данные макета: курсы, события, клуб, сервисы, пользователь
 ```
 
-Экраны получают данные только через `src/api/index.js`. Для перехода на бэкенд создай `src/api/http-api.js` с теми же экспортами и поменяй реэкспорт. Флаг `isMock = false` скроет демо-подсказки.
+Экраны получают данные через `src/api/index.js`. Обычный адрес запускает демо. Добавь `?api=http` перед `#`, чтобы открыть каталог и профиль на данных сервера.
+
+```sh
+cd frontend
+ITAM_API_UPSTREAM=http://127.0.0.1:8080 npm start
+```
+
+Открой `http://127.0.0.1:5173/?api=http#/catalog` для гостевой проверки. Для личных действий открой тот же режим в Telegram Mini App через HTTPS. Для размещённого frontend настрой проксирование `/api/` на backend с того же origin. HTTP-режим включает карточки активностей, клубов и курсов, регистрацию, планы, «Мои курсы» и интересы. Остальные демонстрационные разделы доступны по обычному адресу. Проверки адаптера запускаются командой `node --test src/api/http-api.test.js` из `frontend`.
 
 ## Какие данные нужны от API
 
@@ -139,7 +147,7 @@ frontend/
 | `listMentors({ query, direction })` / `getMentor(id)` | `GET /api/mentors?q=&direction=`, `GET /api/mentors/:id` | `Mentor[]` / `Mentor` |
 | `sendMentorRequest({ mentorId, goal, details })` | `POST /api/mentor-requests` (`mentorId: null` — подбор координатором) | `MentorRequest` |
 | `listMentorRequests()` | `GET /api/me/mentor-requests` | `MentorRequest[]` |
-| `addToPlans(id)` / `removeFromPlans(id)` | `PUT` / `DELETE /api/me/plans/:activityId` | `{ activityId, planned }` |
+| `addToPlans(id)` / `removeFromPlans(id)` | `PUT` / `DELETE /api/activities/{activityId}/saved/me` | Адаптер возвращает `{ activityId, planned }` из серверных ответов `SavedActivity` и `{ ok: true }` |
 | `sendFeedback({ type, text, subject })` | `POST /api/feedback` (`type: idea \| bug \| appeal`) | `Feedback` |
 
 Секция `course` использует ID курсов для ссылок на `#/course/:id`. Сервер возвращает `wins: null` и `teamFinder: null` при отсутствии подтверждённых данных. Для неизвестной активности сервер возвращает `404 NOT_FOUND` также в маршруте `similar`; экран показывает состояние «Занятие не найдено». Поля серверных ответов описаны в [контракте API](../docs/API.md#первый-срез-каталог-и-карточки).

@@ -14,6 +14,8 @@ const TABS = [
   { id: 'my', href: '#/my', label: 'Расписание', icon: 'calendar' },
   { id: 'profile', href: '#/profile', label: 'Профиль', icon: 'user' },
 ];
+const mainRoute = api.isMock ? '#/' : '#/catalog';
+const tabs = api.isMock ? TABS : TABS.filter(tab => tab.id === 'catalog' || tab.id === 'profile');
 const KIND_LABEL = { course: 'Урок курса', hackathon: 'Хакатон', internship: 'Стажировка', meetup: 'Митап', club: 'Клуб' };
 const SCOPES = [
   { id: '', label: 'Все' },
@@ -28,7 +30,7 @@ const CAL_VIEWS = [
 ];
 
 const ui = {
-  tab: 'home',
+  tab: api.isMock ? 'home' : 'catalog',
   depth: 0,
   token: 0,
   catalogQuery: '',
@@ -55,15 +57,15 @@ function back() {
     ui.depth -= 1;
     history.back();
   } else {
-    location.replace(TABS.find(tab => tab.id === ui.tab)?.href ?? '#/');
+    location.replace(tabs.find(tab => tab.id === ui.tab)?.href ?? mainRoute);
   }
 }
 
 // ---------- Общие куски ----------
 
 // Шапка как в ITAM.Bot: логотип и кнопка «Чекин», которая открывает отметку на ближайшем занятии.
-const checkinButton = `<button class="checkin-btn" type="button" data-action="checkin">${icons.qr(20)}<span>Чекин</span></button>`;
-const mainBar = () => `<header class="bar"><a class="logo" href="#/" data-tab aria-label="ITAM, на главную">it:am</a>${checkinButton}</header>`;
+const checkinButton = api.isMock ? `<button class="checkin-btn" type="button" data-action="checkin">${icons.qr(20)}<span>Чекин</span></button>` : '';
+const mainBar = () => `<header class="bar"><a class="logo" href="${mainRoute}" data-tab aria-label="${api.isMock ? 'ITAM, на главную' : 'ITAM, в каталог'}">it:am</a>${checkinButton}</header>`;
 const innerBar = (label = 'ITAM') => `<header class="bar"><button class="bar-back" type="button" data-action="back">${icons.arrowLeft(22)}<span>${esc(label)}</span></button>${checkinButton}</header>`;
 const pageHead = (eyebrow, title, subtitle = '') => `
   <div class="page-head"><span class="eyebrow">${esc(eyebrow)}</span><h1 class="title">${esc(title)}</h1>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>`;
@@ -89,7 +91,7 @@ function statusBadge(item) {
 }
 
 function tabbar() {
-  return `<nav class="tabbar" aria-label="Разделы">${TABS.map(tab => `
+  return `<nav class="tabbar" aria-label="Разделы">${tabs.map(tab => `
     <a href="${tab.href}" class="${tab.id === ui.tab ? 'active' : ''}" ${tab.id === ui.tab ? 'aria-current="page"' : ''} data-tab>
       ${icons[tab.icon](22)}<span>${tab.label}</span>
     </a>`).join('')}</nav>`;
@@ -340,10 +342,17 @@ function teamFinderPromo(teamFinder) {
 let catalogToken = 0;
 async function updateCatalog() {
   const token = ++catalogToken;
-  const { categories, counts, sections, teamFinder, wins } = await api.getCatalog({ query: ui.catalogQuery, category: ui.catalogType, scope: ui.catalogScope });
   const target = document.querySelector('#catalog-results');
   const chips = document.querySelector('#catalog-chips');
-  if (token !== catalogToken || !target) return;
+  if (!target) return;
+  const data = await api.getCatalog({ query: ui.catalogQuery, category: ui.catalogType, scope: ui.catalogScope }).catch(error => {
+    if (token === catalogToken && target.isConnected) {
+      target.innerHTML = `<p class="empty">${esc(error.message)}</p><button class="btn ghost" type="button" data-action="retry">Повторить</button>`;
+    }
+    return null;
+  });
+  if (!data || token !== catalogToken || !target.isConnected) return;
+  const { categories, counts, sections, teamFinder, wins } = data;
 
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
   document.querySelector('#catalog-scope').innerHTML = SCOPES.map(s => `<button type="button" data-action="catalog-scope" data-scope="${s.id}" aria-pressed="${ui.catalogScope === s.id}">${s.label}</button>`).join('');
@@ -380,20 +389,25 @@ async function updateCatalog() {
   if (!sections.length && ui.catalogType === 'hackathon') {
     parts.push('<p class="empty">По запросу хакатонов нет.</p>', teamFinderPromo(teamFinder));
   }
-  const scopeNote = ui.catalogScope === 'external' && !ui.catalogType ? '<p class="hint small">Регистрация на внешние события — у организатора. Добавьте событие в планы, чтобы оно появилось в расписании.</p>' : '';
+  const scopeNote = ui.catalogScope === 'external' && !ui.catalogType ? '<p class="hint small">Регистрация на внешние события — у организатора. Событие можно сохранить в планы.</p>' : '';
   target.innerHTML = (parts.length ? scopeNote + parts.join('') : '') || `<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все».</p>`;
 }
 
 // ---------- 03 Карточка занятия ----------
 
+function emptyIfNotFound(error, fallback = null) {
+  if (error.code === 'NOT_FOUND' || error.status === 404) return fallback;
+  throw error;
+}
+
 async function renderActivity(id, token) {
   const [activity, similar] = await Promise.all([
-    api.getActivity(id).catch(() => null),
-    api.getSimilar(id).catch(error => {
-      if (error.code === 'NOT_FOUND' || error.status === 404) return [];
-      throw error;
-    }),
+    api.getActivity(id).catch(emptyIfNotFound),
+    api.getSimilar(id).catch(error => emptyIfNotFound(error, [])),
   ]);
+  const course = activity?.courseId && !activity.viewer.registration
+    ? await api.getCourse(activity.courseId).catch(emptyIfNotFound)
+    : null;
   if (token !== ui.token) return;
   if (!activity) {
     page(`${innerBar()}<p class="empty">Занятие не найдено.</p>`, { inner: true });
@@ -402,7 +416,7 @@ async function renderActivity(id, token) {
   const s = activity.session;
   const { registration, attendance } = activity.viewer;
   const [kind, stage] = activity.eyebrow.split(' / ');
-  const deadlinePassed = activity.deadline && new Date(activity.deadline) < new Date();
+  const deadlinePassed = activity.deadline && new Date(activity.deadline) <= new Date();
 
   let action;
   if (activity.external) {
@@ -413,22 +427,31 @@ async function renderActivity(id, token) {
   } else if (attendance) {
     action = `<a class="btn mint" href="#/visit/${esc(activity.id)}">Присутствие отмечено ${icons.arrowRight(20)}</a>`;
   } else if (registration) {
-    action = `<a class="btn orange" href="#/my" data-tab data-action="show-in-calendar" data-day="${esc(s ? dayKey(s.startsAt) : todayKey())}">${registration.via === 'course' ? 'Вы на курсе' : 'Вы записаны'} · В расписании ${icons.arrowRight(20)}</a>
-      ${registration.via === 'course' ? '' : `<button class="link" type="button" data-action="cancel" data-id="${esc(activity.id)}">Отменить запись</button>`}`;
+    const status = registration.via === 'course' ? 'Вы на курсе' : 'Вы записаны';
+    action = api.isMock
+      ? `<a class="btn orange" href="#/my" data-tab data-action="show-in-calendar" data-day="${esc(s ? dayKey(s.startsAt) : todayKey())}">${status} · В расписании ${icons.arrowRight(20)}</a>`
+      : `<span class="status ok">${icons.check(14)}${status}</span>`;
+    if (registration.via !== 'course') {
+      action += `<button class="link" type="button" data-action="cancel" data-id="${esc(activity.id)}">Отменить запись</button>`;
+    }
+  } else if (activity.courseId) {
+    action = course?.enrollmentOpen
+      ? `<button class="btn orange" type="button" data-action="enroll" data-course="${esc(activity.courseId)}">Записаться на курс ${icons.arrowRight(20)}</button>`
+      : '<button class="btn ghost" type="button" disabled>Набор на курс закрыт</button>';
   } else if (activity.registrationState === 'disabled') {
     action = '<button class="btn ghost" type="button" disabled>Запись недоступна</button>';
-  } else if (activity.courseId) {
-    action = `<button class="btn orange" type="button" data-action="enroll" data-course="${esc(activity.courseId)}" data-day="${esc(s ? dayKey(s.startsAt) : todayKey())}">Записаться на курс ${icons.arrowRight(20)}</button>
-      <p class="hint">Все уроки курса появятся в расписании, задания — в дедлайнах.</p>`;
-  } else if (deadlinePassed) {
+  } else if (activity.registrationState === 'closed' || deadlinePassed) {
     action = '<button class="btn ghost" type="button" disabled>Приём заявок закрыт</button>';
+  } else if (activity.registrationState === 'full') {
+    action = '<button class="btn ghost" type="button" disabled>Свободных мест нет</button>';
   } else {
     const label = { course: 'Записаться на занятие', hackathon: 'Зарегистрироваться' }[activity.kind] ?? 'Записаться на встречу';
     action = `<button class="btn orange" type="button" data-action="register" data-id="${esc(activity.id)}">${label} ${icons.arrowRight(20)}</button>`;
   }
-  const canPlan = s && ['hackathon', 'meetup'].includes(activity.kind) && !registration && !attendance && !deadlinePassed;
+  const planned = activity.viewer.planned;
+  const canPlan = planned || !api.isMock || (s && ['hackathon', 'meetup'].includes(activity.kind) && !deadlinePassed);
   if (canPlan) {
-    action += activity.viewer.planned
+    action += planned
       ? `<button class="btn lavender" type="button" data-action="unplan" data-id="${esc(activity.id)}">В планах · убрать ${icons.bookmark(20)}</button>`
       : `<button class="btn ghost" type="button" data-action="plan" data-id="${esc(activity.id)}">Добавить в планы ${icons.bookmark(20)}</button>`;
   }
@@ -472,16 +495,19 @@ async function doRegister(id, button) {
   button.disabled = true;
   try {
     await api.register(id);
-    const activity = await api.getActivity(id);
     haptic('success');
     toast('Вы записаны');
-    ui.tab = 'my';
-    if (activity.session) ui.cal.anchor = dayKey(activity.session.startsAt);
-    go('#/my');
+    if (api.isMock) {
+      const activity = await api.getActivity(id);
+      ui.tab = 'my';
+      if (activity.session) ui.cal.anchor = dayKey(activity.session.startsAt);
+      go('#/my');
+    } else render();
   } catch (error) {
     haptic('error');
     toast(error.message);
-    button.disabled = false;
+    if (button.isConnected && ['REGISTRATION_FULL', 'REGISTRATION_CLOSED', 'REGISTRATION_DISABLED'].includes(error.code)) render();
+    else button.disabled = false;
   }
 }
 
@@ -881,8 +907,11 @@ function bars(list, { labelKey, valueKey = 'count' }) {
 
 // Профиль: короткий список разделов, детали — на отдельных экранах.
 async function renderProfile(token) {
-  const [user, stats, courses, credits, requests] = await Promise.all([
-    api.getMe(), api.getStats({ period: 'semester' }), api.listMyCourses(), api.listCreditApplications(), api.listMentorRequests(),
+  const [user, courses, stats, credits, requests] = await Promise.all([
+    api.getMe(), api.listMyCourses(),
+    api.isMock ? api.getStats({ period: 'semester' }) : null,
+    api.isMock ? api.listCreditApplications() : [],
+    api.isMock ? api.listMentorRequests() : [],
   ]);
   if (token !== ui.token) return;
   const creditNote = credits.some(item => item.status === 'changes')
@@ -896,28 +925,28 @@ async function renderProfile(token) {
       <span><small class="eyebrow">Профиль участника</small><strong>${esc(`${user.firstName} ${user.lastName}`.trim())}</strong><small>${esc(user.role)}</small></span>
     </div>
 
-    <a class="summary" href="#/stats">
+    ${stats ? `<a class="summary" href="#/stats">
       <span class="summary-head"><strong>Моя активность</strong>${stats.isDemo ? '<span class="demo-tag">демо</span>' : ''}${icons.arrowRight(18)}</span>
       <span class="summary-nums">
         <span><b>${stats.visits}</b><small>${plural(stats.visits, 'посещение', 'посещения', 'посещений')}</small></span>
         <span><b>${stats.hours}</b><small>${plural(stats.hours, 'час', 'часа', 'часов')}</small></span>
         <span><b>${stats.streakWeeks}</b><small>${plural(stats.streakWeeks, 'неделя', 'недели', 'недель')} подряд</small></span>
       </span>
-    </a>
+    </a>` : ''}
 
     <div class="section-head"><h2>Мои курсы</h2><a class="more" href="#/catalog/course" data-tab>Все курсы ${icons.arrowRight(16)}</a></div>
     ${courses.length ? `<div class="rows">${courses.map(courseRow).join('')}</div>` : '<p class="muted">Вы пока не записаны на курсы ITAM Education.</p>'}
 
-    <h2>Учёба и развитие</h2>
+    ${api.isMock ? `<h2>Учёба и развитие</h2>
     <div class="rows">
       ${linkRow({ href: '#/credits', icon: 'trophy', title: 'Перезачёт предметов', meta: creditNote })}
       ${linkRow({ href: '#/mentors', icon: 'chat', title: 'Менторство', meta: activeRequest ? `${activeRequest.mentorName ? `Запрос: ${activeRequest.mentorName}` : 'Подбор ментора'} — у координатора` : 'Выпускники ITAM помогут с проектом и карьерой' })}
-    </div>
+    </div>` : ''}
 
     <div class="section-head"><h2>Интересы</h2><button class="more" type="button" data-action="interests">Изменить ${icons.arrowRight(16)}</button></div>
     <div class="chips wrap">${user.interests.length ? user.interests.map(item => `<span class="chip lavender">${esc(item)}</span>`).join('') : '<button class="chip" type="button" data-action="interests">+ Добавить</button>'}</div>
-    <div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.sparkle(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
-    ${api.isMock ? '<button class="link center" type="button" data-action="reset">Сбросить демо-данные</button>' : ''}`);
+    ${api.isMock ? `<div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.sparkle(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
+    <button class="link center" type="button" data-action="reset">Сбросить демо-данные</button>` : ''}`);
 }
 
 function attendanceRow(item) {
@@ -973,17 +1002,24 @@ async function openInterests() {
     button.classList.toggle('lavender', selected.has(value));
     button.setAttribute('aria-pressed', String(selected.has(value)));
   }));
-  dialog.querySelector('[data-save]').addEventListener('click', async () => {
-    await api.setInterests([...selected]);
-    dialog.close();
-    render();
+  dialog.querySelector('[data-save]').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await api.setInterests([...selected]);
+      dialog.close();
+      render();
+    } catch (error) {
+      toast(error.message);
+      button.disabled = false;
+    }
   });
 }
 
 // ---------- 07 Клуб ----------
 
 async function renderClub(id, token) {
-  const club = await api.getClub(id).catch(() => null);
+  const club = await api.getClub(id).catch(emptyIfNotFound);
   if (token !== ui.token) return;
   if (!club) {
     page(`${innerBar()}<p class="empty">Клуб не найден.</p>`, { inner: true });
@@ -1011,7 +1047,10 @@ function linkRow({ href, icon, title, meta = '' }) {
 }
 
 function courseStatus(course) {
-  if (course.enrolled) return `<span class="status ok">${icons.check(12)}Вы на курсе · ${course.progress.done} из ${course.progress.total}</span>`;
+  if (course.enrolled) {
+    const progress = course.progress;
+    return `<span class="status ok">${icons.check(12)}Вы на курсе${progress ? ` · ${progress.done} из ${progress.total}` : ''}</span>`;
+  }
   if (!course.enrollmentOpen) return '<span class="status">Набор закрыт</span>';
   return course.nextLesson ? `<small>Следующий урок ${esc(shortDate(course.nextLesson.session.startsAt))}</small>` : '<small>Набор открыт</small>';
 }
@@ -1019,8 +1058,10 @@ function courseStatus(course) {
 function courseRow(course) {
   const next = course.nextLesson ? `Урок ${shortDate(course.nextLesson.session.startsAt)}, ${time(course.nextLesson.session.startsAt)}` : 'Уроков пока нет';
   const hw = course.openHomework ? countLabel(course.openHomework, 'задание', 'задания', 'заданий') : '';
+  const { done, total } = course.progress;
+  const percent = total ? Math.round((done / total) * 100) : 0;
   return `<a class="row" href="#/course/${esc(course.id)}">${thumb(course)}<span class="row-body"><strong>${esc(course.title)}</strong><small>${join([next, hw])}</small>
-    <span class="meter thin" aria-label="Пройдено уроков"><i style="width:${Math.round((course.progress.done / course.progress.total) * 100)}%"></i></span></span>${icons.arrowRight(18)}</a>`;
+    <span class="meter thin" aria-label="Пройдено уроков"><i style="width:${percent}%"></i></span></span>${icons.arrowRight(18)}</a>`;
 }
 
 const HW_STATUS = {
@@ -1035,7 +1076,7 @@ function homeworkRow(hw, { withCourse = true } = {}) {
 }
 
 async function renderCourse(id, token) {
-  const course = await api.getCourse(id).catch(() => null);
+  const course = await api.getCourse(id).catch(emptyIfNotFound);
   if (token !== ui.token) return;
   if (!course) return page(`${innerBar()}<p class="empty">Курс не найден.</p>`, { inner: true });
   const upcoming = course.lessons.filter(item => item.session && new Date(item.session.endsAt) > new Date());
@@ -1043,7 +1084,7 @@ async function renderCourse(id, token) {
 
   let action;
   if (course.enrolled) action = '';
-  else if (course.enrollmentOpen) action = `<button class="btn orange" type="button" data-action="enroll" data-course="${esc(course.id)}" data-day="${esc(upcoming[0] ? dayKey(upcoming[0].session.startsAt) : todayKey())}">Записаться на курс ${icons.arrowRight(20)}</button><p class="hint">Уроки появятся в расписании, дедлайны заданий — там же.</p>`;
+  else if (course.enrollmentOpen) action = `<button class="btn orange" type="button" data-action="enroll" data-course="${esc(course.id)}" data-day="${esc(upcoming[0] ? dayKey(upcoming[0].session.startsAt) : todayKey())}">Записаться на курс ${icons.arrowRight(20)}</button>${api.isMock ? '<p class="hint">Уроки появятся в расписании, дедлайны заданий — там же.</p>' : ''}`;
   else action = '<button class="btn ghost" type="button" disabled>Набор на курс закрыт</button>';
 
   const past = course.pastLessons.slice().reverse().map(item => `
@@ -1063,7 +1104,7 @@ async function renderCourse(id, token) {
       <div class="goal">
         <div class="goal-head"><strong>Прогресс</strong><span>${course.progress.done} из ${course.progress.total} уроков</span></div>
         <div class="meter" role="meter" aria-valuemin="0" aria-valuemax="${course.progress.total}" aria-valuenow="${course.progress.done}" aria-label="Пройдено уроков"><i style="width:${pct}%"></i></div>
-        <small>Были на ${countLabel(course.progress.attended, 'уроке', 'уроках', 'уроках')} по отметке QR</small>
+        ${course.progress.attended == null ? '' : `<small>Были на ${countLabel(course.progress.attended, 'уроке', 'уроках', 'уроках')} по отметке QR</small>`}
       </div>` : `
       <ul class="facts">
         <li>${icons.user(22)}<span><small>Уровень</small>${esc(course.level)}</span></li>
@@ -1082,7 +1123,7 @@ async function doEnroll(control) {
   try {
     await api.enroll(control.dataset.course);
     haptic('success');
-    toast('Вы на курсе. Уроки — в расписании');
+    toast(api.isMock ? 'Вы на курсе. Уроки — в расписании' : 'Вы на курсе');
     render();
   } catch (error) {
     haptic('error');
@@ -1330,7 +1371,19 @@ async function togglePlan(control) {
   try {
     await (add ? api.addToPlans(control.dataset.id) : api.removeFromPlans(control.dataset.id));
     haptic(add ? 'success' : 'light');
-    toast(add ? 'Добавлено в планы — видно в расписании' : 'Убрано из планов');
+    toast(add ? 'Добавлено в планы' : 'Убрано из планов');
+    render();
+  } catch (error) {
+    toast(error.message);
+    control.disabled = false;
+  }
+}
+
+async function removePersonalLink(control, remove, message) {
+  control.disabled = true;
+  try {
+    await remove();
+    toast(message);
     render();
   } catch (error) {
     toast(error.message);
@@ -1402,7 +1455,12 @@ function applyStartParam() {
 async function render() {
   const token = ++ui.token;
   const [section = '', id] = location.hash.replace(/^#\/?/, '').split('/');
+  if (!api.isMock && !['catalog', 'profile', 'activity', 'club', 'course'].includes(section)) {
+    location.replace(mainRoute);
+    return;
+  }
   const tabRoutes = { '': 'home', catalog: 'catalog', my: 'my', profile: 'profile' };
+  if (!api.isMock && ['activity', 'club', 'course'].includes(section)) ui.tab = 'catalog';
   const isTab = section in tabRoutes;
   if (isTab) ui.tab = tabRoutes[section];
   if (section === 'visit') ui.tab = 'my';
@@ -1428,8 +1486,9 @@ async function render() {
     else if (section === 'mentor-request') await renderMentorRequest(id, token);
     else location.replace('#/');
   } catch (error) {
+    if (token !== ui.token) return;
     console.error(error);
-    page(`${mainBar()}<p class="empty">Не удалось загрузить данные.</p><button class="btn ghost" type="button" data-action="retry">Повторить</button>`);
+    page(`${mainBar()}<p class="empty">${esc(error.message || 'Не удалось загрузить данные.')}</p><button class="btn ghost" type="button" data-action="retry">Повторить</button>`);
   }
 }
 
@@ -1458,13 +1517,13 @@ root.addEventListener('click', event => {
   else if (action === 'catalog-scope') { ui.catalogScope = control.dataset.scope; updateCatalog(); }
   else if (action === 'feedback') openFeedback({ type: control.dataset.type, subject: control.dataset.subject });
   else if (action === 'leave-course') {
-    if (confirm('Покинуть курс? Уроки пропадут из расписания.')) api.leaveCourse(control.dataset.course).then(() => { toast('Вы покинули курс'); render(); });
+    if (confirm('Покинуть курс?')) removePersonalLink(control, () => api.leaveCourse(control.dataset.course), 'Вы покинули курс');
   } else if (action === 'mentor-direction') { ui.mentorDirection = control.dataset.direction; render(); }
   else if (action === 'cancel') {
-    if (confirm('Отменить запись на занятие?')) api.cancelRegistration(control.dataset.id).then(() => { toast('Запись отменена'); render(); });
+    if (confirm('Отменить запись?')) removePersonalLink(control, () => api.cancelRegistration(control.dataset.id), 'Запись отменена');
   } else if (action === 'scan') startScan(control.dataset.id);
   else if (action === 'checkin') quickCheckin();
-  else if (action === 'interests') openInterests();
+  else if (action === 'interests') openInterests().catch(error => toast(error.message));
   else if (action === 'retry') render();
   else if (action === 'rec-menu') openRecMenu(control.dataset.id);
   else if (action === 'catalog-type') setCatalogType(control.dataset.type);

@@ -1,7 +1,7 @@
 -- Демо-контент из frontend/src/api/mock-data.js и mock-education.js.
 -- Повторная загрузка сохраняет существующие карточки и расписание. Ссылки-заглушки опущены.
-INSERT INTO courses (id, title, about, art, color, topic, level, format, semester, tags, published_at, is_demo)
-SELECT demo.*, now(), true
+INSERT INTO courses (id, title, about, art, color, topic, level, format, semester, tags, published_at, is_demo, enrollment_open)
+SELECT demo.*, now(), true, demo.id <> 'gamedesign'
 FROM (VALUES
     ('product-design', 'Продуктовый дизайн', 'Продуктовый UX/UI-дизайн: Figma и дизайн-системы, исследования, сценарии и интерфейс от идеи до макета.',
      'arc', 'orange', 'Дизайн', 'С нуля', 'Офлайн в корпусе Б, записи уроков на платформе', 'Осень 2026',
@@ -51,12 +51,14 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO activities (
     id, club_id, kind, title, description, level, topic, audience, tags, eyebrow,
     series, poster_number, art, color, organizer, external, source_name,
-    deadline_at, team_size, format, start_label, hidden_in_catalog, published_at, is_demo
+    deadline_at, team_size, format, start_label, hidden_in_catalog, published_at, is_demo,
+    registration_enabled, capacity
 )
 SELECT demo.id, clubs.id, demo.kind, demo.title, demo.description, demo.level, demo.topic,
        demo.audience, demo.tags, demo.eyebrow, demo.series, demo.poster_number, demo.art,
        demo.color, demo.organizer, demo.external, demo.source_name, demo.deadline::timestamptz,
-       demo.team_size, demo.format, demo.start_label, demo.hidden_in_catalog, now(), true
+       demo.team_size, demo.format, demo.start_label, demo.hidden_in_catalog, now(), true,
+       demo.id IN ('career-talk', 'go-meetup'), CASE WHEN demo.id = 'career-talk' THEN 18 END
 FROM (VALUES
     ('design-practice', 'design-club', 'course', 'Дизайн на практике',
      'Соберём первый экран приложения в Figma и разберём его вместе.', 'Начальный', 'Дизайн', 'Начальный уровень',

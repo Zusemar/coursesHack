@@ -1,3 +1,10 @@
-// Единая точка доступа к данным. Чтобы перейти на настоящий бэкенд, создай http-api.js
-// с теми же экспортами (см. frontend/README.md) и поменяй импорт ниже.
+import * as mock from './mock-api.js';
+import * as http from './http-api.js';
+
 export * from './mock-api.js';
+
+export const isMock = new URLSearchParams(globalThis.location?.search).get('api') !== 'http';
+export const {
+  getMe, listInterestOptions, setInterests, getCatalog, getActivity, getSimilar, getClub, getCourse,
+  register, cancelRegistration, enroll, leaveCourse, listMyCourses, addToPlans, removeFromPlans,
+} = isMock ? mock : http;

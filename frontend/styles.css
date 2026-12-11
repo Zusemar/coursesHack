@@ -221,7 +221,7 @@ hr { width: 100%; margin: 8px 0 0; border: 0; border-top: 1px solid var(--line);
 /* ---- Нижняя панель ---- */
 .tabbar {
   position: fixed; left: 50%; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   width: min(100%, 480px); transform: translateX(-50%);
   padding: 0 6px env(safe-area-inset-bottom);
   background: #1f1f21; border-top: 1px solid #2a2a2c;

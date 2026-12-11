@@ -17,6 +17,7 @@ import (
 )
 
 type catalogStub struct {
+	activityActions
 	list     func(string, string, string) (catalog.Listing, error)
 	activity func(string) (catalog.ActivityDetail, error)
 	course   func(string) (catalog.CourseDetail, error)
