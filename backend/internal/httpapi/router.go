@@ -17,6 +17,7 @@ type catalogStore interface {
 	catalogReader
 	activityActions
 	calendarReader
+	homeStore
 }
 
 func NewRouter(ping func(context.Context) error, catalog catalogStore, profiles profileStore, verifier auth.Verifier) http.Handler {
@@ -41,11 +42,13 @@ func NewRouter(ping func(context.Context) error, catalog catalogStore, profiles 
 		_ = json.NewEncoder(w).Encode(response)
 	})
 
-	mountCatalog(router.With(authorize(verifier, false)), catalog)
+	public := router.With(authorize(verifier, false))
+	mountCatalog(public, catalog)
 	mountProfile(router, verifier, profiles)
 	personal := router.With(authorize(verifier, true))
 	mountActivityActions(personal, catalog)
 	mountCalendar(personal, catalog)
+	mountHome(public, personal, catalog)
 	return router
 }
 

@@ -83,6 +83,20 @@ curl -fsS -H "$auth_header" "$api_url/me/calendar?from=2026-12-11&to=2026-12-17"
 
 Ответ содержит занятия и мероприятия в `items`, сроки подачи заявок в `deadlines` и ближайшее подтверждённое занятие в `next`. У личных записей стоит `mine: true`. Для демонстрации откройте `/#/my`. Для личного расписания на данных сервера откройте `/?api=http#/my` в Telegram Mini App.
 
+### Главная и рекомендации
+
+Главная доступна гостям. С проверенным `Authorization` она дополнительно возвращает ближайшее подтверждённое занятие и персональную подборку, включая выбор по срокам для новичка. В «Сервисах ITAM» доступен переход в каталог клубов.
+
+```sh
+api_url=http://127.0.0.1:8080/api
+auth_header="Authorization: dev $DEV_AUTH_TOKEN"
+curl -fsS "$api_url/home"
+curl -fsS -H "$auth_header" "$api_url/home"
+curl -fsS -H "$auth_header" "$api_url/me/recommendations?limit=6"
+```
+
+Для скрытия карточки отправьте `POST /api/me/recommendations/{activityId}/feedback` с `Content-Type: application/json` и `{"action":"not_interested"}`. Для возврата отправьте `{"action":"undo"}`. Главная в текущем frontend использует моки. Новые маршруты можно проверить напрямую по HTTP.
+
 ## Проверки
 
 ```sh
@@ -92,7 +106,7 @@ go test -race ./...
 go vet ./...
 CATALOG_TEST_DATABASE_URL="$DATABASE_URL" PROFILE_TEST_DATABASE_URL="$DATABASE_URL" \
   REGISTRATION_TEST_DATABASE_URL="$DATABASE_URL" CALENDAR_TEST_DATABASE_URL="$DATABASE_URL" \
-  go test -count=1 ./...
+  HOME_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 ./...
 ```
 
 Укажите локальную тестовую базу в `DATABASE_URL`. У роли должно быть право создать схему. Интеграционные тесты применяют goose в отдельных схемах и удаляют их после выполнения.

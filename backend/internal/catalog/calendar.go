@@ -47,7 +47,7 @@ func (s *Store) Calendar(ctx context.Context, start, end time.Time) (Calendar, e
 		return Calendar{}, err
 	}
 
-	result := Calendar{Items: []CalendarItem{}, Deadlines: []CalendarDeadline{}}
+	result := Calendar{Items: []CalendarItem{}, Deadlines: []CalendarDeadline{}, Next: nextRegisteredActivity(records, now)}
 	for _, record := range records {
 		activity := record.Activity
 		if activity.Kind == "internship" {
@@ -66,11 +66,6 @@ func (s *Store) Calendar(ctx context.Context, start, end time.Time) (Calendar, e
 		case registered:
 			value := "registered"
 			status = &value
-			if activity.Session != nil && activity.Session.EndsAt.After(now) &&
-				(result.Next == nil || compareCalendarTimes(activity.Session.StartsAt, activity.Session.ID,
-					result.Next.Session.StartsAt, result.Next.Session.ID) < 0) {
-				result.Next = &activity
-			}
 		case saved:
 			value := "planned"
 			status = &value
@@ -100,6 +95,20 @@ func (s *Store) Calendar(ctx context.Context, start, end time.Time) (Calendar, e
 		return compareCalendarTimes(a.Date, a.ID, b.Date, b.ID)
 	})
 	return result, nil
+}
+
+func nextRegisteredActivity(records []activityRecord, now time.Time) *Activity {
+	var next *Activity
+	for _, record := range records {
+		a := record.Activity
+		if a.Kind == "internship" || a.Viewer.Registration == nil || a.Session == nil || !a.Session.EndsAt.After(now) {
+			continue
+		}
+		if next == nil || compareCalendarTimes(a.Session.StartsAt, a.Session.ID, next.Session.StartsAt, next.Session.ID) < 0 {
+			next = &a
+		}
+	}
+	return next
 }
 
 func compareCalendarTimes(a time.Time, aID string, b time.Time, bID string) int {

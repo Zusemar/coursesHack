@@ -35,19 +35,31 @@ func (s *Store) Me(ctx context.Context, identity auth.Identity) (User, error) {
 			return err
 		}
 		return tx.QueryRow(ctx, `
-			SELECT u.first_name, u.last_name, ARRAY(
-				SELECT o.label
-				FROM user_interests i JOIN interest_options o ON o.id = i.interest_id
-				WHERE i.user_id = u.telegram_id
-				ORDER BY o.sort_order, o.id
-			)
-			FROM users u WHERE u.telegram_id = $1
+			SELECT first_name, last_name, `+interestLabels+`
+			FROM users WHERE telegram_id = $1
 		`, identity.ID).Scan(&user.FirstName, &user.LastName, &user.Interests)
 	})
 	if err != nil {
 		return User{}, err
 	}
 	return user, nil
+}
+
+const interestLabels = `ARRAY(
+	SELECT o.label
+	FROM user_interests i JOIN interest_options o ON o.id = i.interest_id
+	WHERE i.user_id = $1
+	ORDER BY o.sort_order, o.id
+)`
+
+// ReadInterests returns the profile's selected topics and skills. An identity
+// that has yet to create a profile has an empty selection.
+func ReadInterests(ctx context.Context, db interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, userID int64) ([]string, error) {
+	var labels []string
+	err := db.QueryRow(ctx, "SELECT "+interestLabels, userID).Scan(&labels)
+	return labels, err
 }
 
 func (s *Store) Options(ctx context.Context) ([]string, error) {
