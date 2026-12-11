@@ -1,6 +1,9 @@
 package catalog
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type Session struct {
 	ID           string    `json:"id"`
@@ -15,6 +18,15 @@ type Session struct {
 type Viewer struct {
 	Registration *struct{} `json:"registration"`
 	Saved        bool      `json:"saved"`
+}
+
+// MarshalJSON exposes planned as a compatibility alias of saved.
+func (v Viewer) MarshalJSON() ([]byte, error) {
+	type viewerFields Viewer
+	return json.Marshal(struct {
+		viewerFields
+		Planned bool `json:"planned"`
+	}{viewerFields: viewerFields(v), Planned: v.Saved})
 }
 
 type Origin struct {
@@ -94,22 +106,56 @@ type ClubDetail struct {
 	NextEvent *Activity `json:"nextEvent"`
 }
 
-type CourseDetail struct {
+type CourseSummary struct {
 	CourseRef
-	About          string     `json:"about"`
-	Art            string     `json:"art"`
-	Color          string     `json:"color"`
-	Topic          *string    `json:"topic"`
-	Level          *string    `json:"level"`
-	Format         *string    `json:"format"`
-	Semester       *string    `json:"semester"`
-	PlatformURL    *string    `json:"platformUrl"`
-	Tags           []string   `json:"tags"`
-	IsDemo         bool       `json:"isDemo"`
-	EnrollmentOpen bool       `json:"enrollmentOpen"`
-	Enrolled       bool       `json:"enrolled"`
-	NextLesson     *Activity  `json:"nextLesson"`
-	Lessons        []Activity `json:"lessons"`
+	Art            string    `json:"art"`
+	Color          string    `json:"color"`
+	Topic          *string   `json:"topic"`
+	Level          *string   `json:"level"`
+	IsDemo         bool      `json:"isDemo"`
+	EnrollmentOpen bool      `json:"enrollmentOpen"`
+	Enrolled       bool      `json:"enrolled"`
+	NextLesson     *Activity `json:"nextLesson"`
+}
+
+type CourseDetail struct {
+	CourseSummary
+	About       string         `json:"about"`
+	Format      *string        `json:"format"`
+	Semester    *string        `json:"semester"`
+	PlatformURL *string        `json:"platformUrl"`
+	Tags        []string       `json:"tags"`
+	Progress    CourseProgress `json:"progress"`
+	Lessons     []Activity     `json:"lessons"`
+	PastLessons []PastLesson   `json:"pastLessons"`
+	Homeworks   []struct{}     `json:"homeworks"`
+}
+
+type CourseProgress struct {
+	Done     int  `json:"done"`
+	Total    int  `json:"total"`
+	Attended *int `json:"attended"`
+}
+
+type PastLesson struct {
+	Title    string    `json:"title"`
+	StartsAt time.Time `json:"startsAt"`
+	Past     bool      `json:"past"`
+	Attended *bool     `json:"attended"`
+}
+
+type Wins struct {
+	SourceURL    string      `json:"sourceUrl"`
+	PrizeResults int         `json:"prizeResults"`
+	Since        int         `json:"since"`
+	Latest       []WinResult `json:"latest"`
+}
+
+type WinResult struct {
+	Event string `json:"event"`
+	Track string `json:"track"`
+	Team  string `json:"team"`
+	Place int    `json:"place"`
 }
 
 type Category struct {
@@ -121,7 +167,7 @@ type Category struct {
 type Section struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
-	Items any    `json:"items"` // []Activity or []Club
+	Items any    `json:"items"` // []CourseSummary, []Activity or []Club
 }
 
 type Listing struct {
@@ -129,4 +175,5 @@ type Listing struct {
 	Counts     map[string]int `json:"counts"`
 	Sections   []Section      `json:"sections"`
 	TeamFinder *TeamFinder    `json:"teamFinder"`
+	Wins       *Wins          `json:"wins"`
 }

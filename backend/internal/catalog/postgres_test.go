@@ -98,6 +98,10 @@ func TestPostgresCatalog(t *testing.T) {
 		                        art, color, organizer, external, source_name, published_at, tags)
 		VALUES ('test-external', 'meetup', 'Сетка у партнёра', '', '', '', '01', 'arc', 'mint',
 		        'Партнёр', true, 'Демо-источник', now(), ARRAY['сетка']);
+
+		INSERT INTO courses (id, title, about, art, color, published_at)
+		VALUES ('test-catalog-course', 'Основы дизайна', '', 'arc', 'mint', now());
+		UPDATE activities SET course_id = 'test-catalog-course', lesson_number = 1 WHERE id = 'test-main';
 	`)
 	if err != nil {
 		t.Fatal(err)
@@ -109,8 +113,13 @@ func TestPostgresCatalog(t *testing.T) {
 			got.Counts["meetup"] != 0 || len(got.Sections) != 1 || got.Sections[0].ID != "course" {
 			t.Fatalf("filtered listing: %+v, %v", got, err)
 		}
-		if got.Sections[0].Items.([]Activity)[0].ID != "test-main" {
-			t.Fatal("incorrect course returned")
+		card := got.Sections[0].Items.([]CourseSummary)[0]
+		if card.ID != "test-catalog-course" || card.NextLesson == nil || card.NextLesson.ID != "test-main" {
+			t.Fatalf("search should return the parent course with its next lesson: %+v", card)
+		}
+		detail, err := store.Course(ctx, card.ID)
+		if err != nil || detail.ID != card.ID {
+			t.Fatalf("catalog course link: %+v, %v", detail, err)
 		}
 		got, err = store.List(ctx, "оЧнО FIGMA", "", "")
 		if err != nil || got.Counts["meetup"] != 1 || len(got.Sections) != 1 {
@@ -121,7 +130,7 @@ func TestPostgresCatalog(t *testing.T) {
 			t.Fatalf("unmatched search: %+v, %v", got, err)
 		}
 		got, err = store.List(ctx, "", "", "")
-		if err != nil || got.Counts["course"] != 4 || got.Counts["meetup"] != 2 || got.Counts["club"] != 2 {
+		if err != nil || got.Counts["course"] != 1 || got.Counts["meetup"] != 2 || got.Counts["club"] != 2 {
 			t.Fatalf("visible counts: %+v, %v", got, err)
 		}
 	})
@@ -246,23 +255,45 @@ func TestPostgresCatalog(t *testing.T) {
 			UPDATE activities SET course_id = 'test-course', lesson_number = 1 WHERE id = 'test-expired';
 			UPDATE activities SET course_id = 'test-course', lesson_number = 2 WHERE id = 'test-future';
 			UPDATE activities SET course_id = 'test-future-course', lesson_number = 1 WHERE id = 'test-other';
+			INSERT INTO activities (id, kind, title, description, eyebrow, series, poster_number, art, color, organizer, published_at)
+			VALUES ('test-other-no-date', 'course', 'Занятие без даты', '', '', '', '01', 'arc', 'mint', 'ITAM', now());
 			UPDATE activities SET course_id = 'test-demo-course', lesson_number = 2 WHERE id = 'test-isolated';
+			UPDATE activities SET course_id = 'test-course', lesson_number = 5 WHERE id = 'test-other-no-date';
+
 		`)
 		if err != nil {
 			t.Fatal(err)
 		}
 		got, err := store.Course(ctx, "test-course")
-		if err != nil || len(got.Lessons) != 2 || got.Lessons[0].ID != "test-expired" ||
-			got.Lessons[1].ID != "test-main" || got.NextLesson == nil || got.NextLesson.ID != "test-main" {
+		if err != nil || len(got.Lessons) != 3 || got.Lessons[0].ID != "test-expired" ||
+			got.Lessons[1].ID != "test-main" || got.Lessons[2].Session != nil || got.NextLesson == nil || got.NextLesson.ID != "test-main" {
 			t.Fatalf("course lessons: %+v, %v", got, err)
+		}
+		if len(got.PastLessons) != 1 || !got.PastLessons[0].Past || got.PastLessons[0].Attended != nil ||
+			got.PastLessons[0].Title != got.Lessons[0].Title ||
+			!got.PastLessons[0].StartsAt.Equal(got.Lessons[0].Session.StartsAt) ||
+			got.Progress != (CourseProgress{Done: 1, Total: 3}) || got.Homeworks == nil || len(got.Homeworks) != 0 {
+			t.Fatalf("course history and progress: %+v", got)
+		}
+		catalog, err := store.List(ctx, "без расписания", "course", "misis")
+		if err != nil || catalog.Counts["course"] != 1 || len(catalog.Sections) != 1 {
+			t.Fatalf("matching course without a schedule: %+v, %v", catalog, err)
+		}
+		if card := catalog.Sections[0].Items.([]CourseSummary)[0]; card.ID != "test-empty-course" || card.NextLesson != nil {
+			t.Fatalf("empty course catalog card: %+v", card)
+		}
+		catalog, err = store.List(ctx, "Будущий курс", "course", "")
+		if err != nil || catalog.Counts["course"] != 0 {
+			t.Fatalf("unpublished course visible: %+v, %v", catalog, err)
 		}
 		for _, id := range []string{"test-empty-course", "test-demo-course"} {
 			empty, err := store.Course(ctx, id)
-			if err != nil || empty.Lessons == nil || len(empty.Lessons) != 0 || empty.NextLesson != nil {
+			if err != nil || empty.Lessons == nil || len(empty.Lessons) != 0 || empty.NextLesson != nil || empty.PastLessons == nil ||
+				len(empty.PastLessons) != 0 || empty.Homeworks == nil || empty.Progress.Total != 0 {
 				t.Fatalf("course without visible lessons: %+v, %v", empty, err)
 			}
 		}
-		for _, id := range []string{"test-future-course", "missing"} {
+		for _, id := range []string{"test-future-course", "missing", ""} {
 			if _, err := store.Course(ctx, id); !errors.Is(err, ErrNotFound) {
 				t.Fatalf("course %s: %v", id, err)
 			}

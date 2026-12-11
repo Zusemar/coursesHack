@@ -54,8 +54,11 @@ func TestCatalogHTTP(t *testing.T) {
 			}
 			return catalog.Listing{
 				Categories: []catalog.Category{{ID: "course", Title: "Курсы", Short: "Курсы"}},
-				Counts:     map[string]int{"course": 0},
-				Sections:   []catalog.Section{},
+				Counts:     map[string]int{"course": 1},
+				Sections: []catalog.Section{{
+					ID: "course", Title: "Курсы",
+					Items: []catalog.CourseSummary{{CourseRef: catalog.CourseRef{ID: "demo-course", Title: "Демо-курс"}}},
+				}},
 			}, nil
 		},
 		activity: func(id string) (catalog.ActivityDetail, error) {
@@ -71,7 +74,10 @@ func TestCatalogHTTP(t *testing.T) {
 			}, nil
 		},
 		course: func(id string) (catalog.CourseDetail, error) {
-			return catalog.CourseDetail{CourseRef: catalog.CourseRef{ID: id}, Lessons: []catalog.Activity{}}, nil
+			return catalog.CourseDetail{
+				CourseSummary: catalog.CourseSummary{CourseRef: catalog.CourseRef{ID: id}},
+				Lessons:       []catalog.Activity{}, PastLessons: []catalog.PastLesson{}, Homeworks: []struct{}{},
+			}, nil
 		},
 		club: func(id string) (catalog.ClubDetail, error) {
 			if id != "test-club" {
@@ -112,17 +118,23 @@ func TestCatalogHTTP(t *testing.T) {
 	}
 
 	assertJSON("/api/catalog?category=course&scope=misis&q="+url.QueryEscape(search), map[string]any{
-		"sections": []any{}, "teamFinder": nil, "counts": map[string]any{"course": float64(0)},
+		"teamFinder": nil, "wins": nil, "counts": map[string]any{"course": float64(1)},
+		"sections": []any{map[string]any{"id": "course", "title": "Курсы", "items": []any{map[string]any{
+			"id": "demo-course", "title": "Демо-курс", "nextLesson": nil, "topic": nil, "level": nil,
+			"isDemo": false, "art": "", "color": "", "enrolled": false, "enrollmentOpen": false,
+		}}}},
 	})
 	assertJSON("/api/activities/course?user_id=123", map[string]any{
 		"id": "course", "number": "01", "session": nil, "sessions": []any{}, "tags": []any{},
 		"externalUrl": nil, "sourceName": nil, "clubId": nil, "teamFinder": nil, "seatsLeft": nil,
 		"registrationState": "disabled", "isDemo": true, "deadline": "2026-12-12T16:00:00Z",
-		"viewer": map[string]any{"registration": nil, "saved": false},
+		"viewer": map[string]any{"registration": nil, "saved": false, "planned": false},
 	})
 	assertJSON("/api/courses/demo-course", map[string]any{
 		"id": "demo-course", "lessons": []any{}, "nextLesson": nil, "platformUrl": nil,
 		"enrolled": false, "enrollmentOpen": false,
+		"pastLessons": []any{}, "homeworks": []any{},
+		"progress": map[string]any{"done": float64(0), "total": float64(0), "attended": nil},
 	})
 	assertJSON("/api/clubs/test-club", map[string]any{"id": "test-club", "chatUrl": nil})
 	for _, path := range []string{"/api/activities/course/similar", "/api/activities/custom/similar?limit=12"} {
@@ -192,5 +204,21 @@ func TestCatalogHTTPErrors(t *testing.T) {
 				t.Fatalf("got %d %q (%v), want %d %s", res.Code, res.Body.String(), err, tc.status, tc.code)
 			}
 		})
+	}
+}
+
+func TestViewerPlanAlias(t *testing.T) {
+	for _, saved := range []bool{false, true} {
+		raw, err := json.Marshal(catalog.Viewer{Saved: saved})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if fields["saved"] != saved || fields["planned"] != saved {
+			t.Fatalf("saved and planned differ: %s", raw)
+		}
 	}
 }

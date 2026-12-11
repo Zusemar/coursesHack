@@ -96,7 +96,8 @@ function tabbar() {
 }
 
 function place(session, { short = false } = {}) {
-  if (!session.room) return session.building;
+  if (!session.room) return session.building ?? '';
+  if (!session.building) return `ауд. ${session.room}`;
   const letter = session.building.startsWith('Корпус ') ? session.building.slice(7) : null;
   if (short && letter) return `${letter}-${session.room}`;
   return `${session.building}, ауд. ${session.room}`;
@@ -133,9 +134,9 @@ function itemMeta(item, { withTime = true, tile = false, extMark = true } = {}) 
   const external = item.external && extMark ? ` <span class="ext">${icons.arrowUpRight(12)}</span>` : '';
   const s = item.session;
   let parts;
-  if (item.kind === 'internship') parts = [`Заявки до ${shortDate(item.deadline)}`, item.format];
-  else if (item.kind === 'hackathon') parts = [!tile && dateSpan(s), tile && item.format, item.deadline && new Date(item.deadline) > new Date() ? `заявки до ${shortDate(item.deadline)}` : item.format];
-  else parts = [!tile && shortDate(s.startsAt), withTime && time(s.startsAt), item.external ? 'У организатора' : (item.organizer === 'ITAM' && s.room ? place(s, { short: true }) : item.organizer)];
+  if (item.kind === 'internship') parts = [item.deadline && `Заявки до ${shortDate(item.deadline)}`, item.format];
+  else if (item.kind === 'hackathon') parts = [s && !tile && dateSpan(s), tile && item.format, item.deadline && new Date(item.deadline) > new Date() ? `заявки до ${shortDate(item.deadline)}` : item.format];
+  else parts = [s && !tile && shortDate(s.startsAt), s && withTime && time(s.startsAt), item.external ? 'У организатора' : (item.organizer === 'ITAM' && s?.room ? place(s, { short: true }) : item.organizer)];
   return join(parts) + external;
 }
 
@@ -316,6 +317,7 @@ function setCatalogType(type) {
 
 // Победы участников с itatmisis.ru и путь к перезачёту своей.
 function winsCard(wins) {
+  if (!wins) return '';
   const medal = place => ['', '1 место', '2 место', '3 место'][place] ?? `${place} место`;
   return `
     <section class="wins">
@@ -326,6 +328,7 @@ function winsCard(wins) {
 }
 
 function teamFinderPromo(teamFinder) {
+  if (!teamFinder?.url) return '';
   return `
     <a class="promo" role="button" tabindex="0" data-action="open-url" data-url="${esc(teamFinder.url)}">
       <span class="promo-icon">${icons.users(24)}</span>
@@ -374,17 +377,23 @@ async function updateCatalog() {
     return `${head(s)}${!all ? promo : ''}${note}<div class="rows">${rows.join('')}</div>${all ? promo : ''}${winsBlock}`;
   });
 
-  // В «Хакатонах» TeamFinder виден даже без результатов поиска.
-  if (!sections.length && ui.catalogType === 'hackathon') parts.push(teamFinderPromo(teamFinder));
+  if (!sections.length && ui.catalogType === 'hackathon') {
+    parts.push('<p class="empty">По запросу хакатонов нет.</p>', teamFinderPromo(teamFinder));
+  }
   const scopeNote = ui.catalogScope === 'external' && !ui.catalogType ? '<p class="hint small">Регистрация на внешние события — у организатора. Добавьте событие в планы, чтобы оно появилось в расписании.</p>' : '';
   target.innerHTML = (parts.length ? scopeNote + parts.join('') : '') || `<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все».</p>`;
-  if (!sections.length && ui.catalogType === 'hackathon') target.insertAdjacentHTML('afterbegin', '<p class="empty">По запросу хакатонов нет.</p>');
 }
 
 // ---------- 03 Карточка занятия ----------
 
 async function renderActivity(id, token) {
-  const [activity, similar] = await Promise.all([api.getActivity(id).catch(() => null), api.getSimilar(id)]);
+  const [activity, similar] = await Promise.all([
+    api.getActivity(id).catch(() => null),
+    api.getSimilar(id).catch(error => {
+      if (error.code === 'NOT_FOUND' || error.status === 404) return [];
+      throw error;
+    }),
+  ]);
   if (token !== ui.token) return;
   if (!activity) {
     page(`${innerBar()}<p class="empty">Занятие не найдено.</p>`, { inner: true });
@@ -404,10 +413,12 @@ async function renderActivity(id, token) {
   } else if (attendance) {
     action = `<a class="btn mint" href="#/visit/${esc(activity.id)}">Присутствие отмечено ${icons.arrowRight(20)}</a>`;
   } else if (registration) {
-    action = `<a class="btn orange" href="#/my" data-tab data-action="show-in-calendar" data-day="${esc(dayKey(s.startsAt))}">${registration.via === 'course' ? 'Вы на курсе' : 'Вы записаны'} · В расписании ${icons.arrowRight(20)}</a>
+    action = `<a class="btn orange" href="#/my" data-tab data-action="show-in-calendar" data-day="${esc(s ? dayKey(s.startsAt) : todayKey())}">${registration.via === 'course' ? 'Вы на курсе' : 'Вы записаны'} · В расписании ${icons.arrowRight(20)}</a>
       ${registration.via === 'course' ? '' : `<button class="link" type="button" data-action="cancel" data-id="${esc(activity.id)}">Отменить запись</button>`}`;
+  } else if (activity.registrationState === 'disabled') {
+    action = '<button class="btn ghost" type="button" disabled>Запись недоступна</button>';
   } else if (activity.courseId) {
-    action = `<button class="btn orange" type="button" data-action="enroll" data-course="${esc(activity.courseId)}" data-day="${esc(dayKey(s.startsAt))}">Записаться на курс ${icons.arrowRight(20)}</button>
+    action = `<button class="btn orange" type="button" data-action="enroll" data-course="${esc(activity.courseId)}" data-day="${esc(s ? dayKey(s.startsAt) : todayKey())}">Записаться на курс ${icons.arrowRight(20)}</button>
       <p class="hint">Все уроки курса появятся в расписании, задания — в дедлайнах.</p>`;
   } else if (deadlinePassed) {
     action = '<button class="btn ghost" type="button" disabled>Приём заявок закрыт</button>';
@@ -431,7 +442,8 @@ async function renderActivity(id, token) {
       ? `${longDate(s.startsAt)}, ${time(s.startsAt)} – ${longDate(s.endsAt)}, ${time(s.endsAt)}`
       : `${longDate(s.startsAt)}, ${timeRange(s.startsAt, s.endsAt)}`;
     facts.push(`<li>${icons.calendar(22)}<span><small>Когда</small>${when}</span></li>`);
-    facts.push(`<li>${icons.pin(22)}<span><small>Где</small>${esc(place(s))}${s.previousRoom ? `<em>Перенесли из ауд. ${esc(s.previousRoom)}</em>` : ''}</span></li>`);
+    const location = place(s);
+    if (location || s.previousRoom) facts.push(`<li>${icons.pin(22)}<span><small>Где</small>${esc(location)}${s.previousRoom ? `<em>Перенесли из ауд. ${esc(s.previousRoom)}</em>` : ''}</span></li>`);
   }
   if (activity.deadline) facts.push(`<li>${icons.flag(22)}<span><small>Заявки до</small>${longDate(activity.deadline)}, ${time(activity.deadline)}${deadlinePassed ? '<em>Приём закрыт</em>' : ''}</span></li>`);
   if (activity.teamSize) facts.push(`<li>${icons.users(22)}<span><small>Команда</small>${esc(activity.teamSize)}</span></li>`);
@@ -987,7 +999,7 @@ async function renderClub(id, token) {
     </div>
     <h2>Чем занимается клуб</h2>
     <p class="lead">${esc(club.about)}</p>
-    <button class="btn lavender" type="button" data-action="open-url" data-url="${esc(club.chatUrl)}">Открыть чат в Telegram ${icons.arrowUpRight(20)}</button>
+    ${club.chatUrl ? `<button class="btn lavender" type="button" data-action="open-url" data-url="${esc(club.chatUrl)}">Открыть чат в Telegram ${icons.arrowUpRight(20)}</button>` : ''}
     ${next ? `<h2>Ближайшая встреча</h2>
       <div class="rows">${row({ href: `#/activity/${next.id}`, item: next, title: next.title })}</div>` : ''}`, { inner: true });
 }
@@ -1026,8 +1038,8 @@ async function renderCourse(id, token) {
   const course = await api.getCourse(id).catch(() => null);
   if (token !== ui.token) return;
   if (!course) return page(`${innerBar()}<p class="empty">Курс не найден.</p>`, { inner: true });
-  const upcoming = course.lessons.filter(item => new Date(item.session.endsAt) > new Date());
-  const pct = Math.round((course.progress.done / course.progress.total) * 100);
+  const upcoming = course.lessons.filter(item => item.session && new Date(item.session.endsAt) > new Date());
+  const pct = course.progress.total ? Math.round((course.progress.done / course.progress.total) * 100) : 0;
 
   let action;
   if (course.enrolled) action = '';
@@ -1061,7 +1073,7 @@ async function renderCourse(id, token) {
     ${course.homeworks.length ? `<h2>Задания</h2><div class="rows">${course.homeworks.map(hw => homeworkRow(hw, { withCourse: false })).join('')}</div>` : ''}
     ${upcoming.length ? `<h2>Ближайшие уроки</h2><div class="rows">${upcoming.map(item => row({ href: `#/activity/${item.id}`, item, title: item.title })).join('')}</div>` : ''}
     ${past ? `<details class="fold"><summary>Прошедшие уроки <span class="count">${course.pastLessons.length}</span></summary><div class="rows">${past}</div></details>` : ''}
-    <button class="link center" type="button" data-action="open-url" data-url="${esc(course.platformUrl)}">Записи и материалы на edu.itatmisis.ru ${icons.arrowUpRight(14)}</button>
+    ${course.platformUrl ? `<button class="link center" type="button" data-action="open-url" data-url="${esc(course.platformUrl)}">Записи и материалы на edu.itatmisis.ru ${icons.arrowUpRight(14)}</button>` : ''}
     ${course.enrolled ? `<button class="link center muted" type="button" data-action="leave-course" data-course="${esc(course.id)}">Покинуть курс</button>` : ''}`, { inner: true });
 }
 

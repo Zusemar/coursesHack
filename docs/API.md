@@ -63,7 +63,7 @@ type Registration = {
   id: Id; activityId: Id; status: 'confirmed'; createdAt: Instant;
 };
 type SavedActivity = { activityId: Id; savedAt: Instant };
-type Viewer = { registration: Registration | null; saved: boolean };
+type Viewer = { registration: Registration | null; saved: boolean; planned: boolean };
 type Scope = 'misis' | 'external';
 type Origin = { scope: Scope; name: string };
 type CourseRef = { id: Id; title: string };
@@ -88,12 +88,20 @@ type Club = {
   art: Art; color: Color; tags: string[]; isDemo: boolean;
 };
 type ClubDetail = Club & { nextEvent: Activity | null };
-type CourseDetail = CourseRef & {
-  about: string; art: Art; color: Color; tags: string[]; isDemo: boolean;
-  topic: string | null; level: string | null; format: string | null;
+type CourseSummary = CourseRef & {
+  art: Art; color: Color; topic: string | null; level: string | null; isDemo: boolean;
+  enrollmentOpen: boolean; enrolled: boolean; nextLesson: Activity | null;
+};
+type PastLesson = { title: string; startsAt: Instant; past: true; attended: null };
+type CourseDetail = CourseSummary & {
+  about: string; tags: string[]; format: string | null;
   semester: string | null; platformUrl: string | null;
-  enrollmentOpen: boolean; enrolled: boolean;
-  nextLesson: Activity | null; lessons: Activity[];
+  lessons: Activity[]; pastLessons: PastLesson[]; homeworks: [];
+  progress: { done: number; total: number; attended: null };
+};
+type Wins = {
+  sourceUrl: string; prizeResults: number; since: number;
+  latest: { event: string; track: string; team: string; place: number }[];
 };
 type Service = {
   id: Id; title: string; icon: 'chat' | 'peaks' | 'book';
@@ -104,8 +112,9 @@ type Category = { id: CategoryId; title: string; short: string };
 type Catalog = {
   categories: Category[]; counts: Record<CategoryId, number>;
   sections: ({ id: 'club'; title: string; items: Club[] }
-           | { id: Kind; title: string; items: Activity[] })[];
-  teamFinder: TeamFinder | null;
+           | { id: 'course'; title: string; items: CourseSummary[] }
+           | { id: Exclude<Kind, 'course'>; title: string; items: Activity[] })[];
+  teamFinder: TeamFinder | null; wins: Wins | null;
 };
 type Recommendation = {
   activity: Activity; score: number;
@@ -137,13 +146,13 @@ type Wrapped = {
 
 `Activity.type` вычисляется из `kind` для совместимости с UI. `session` — ближайшее занятие, которое ещё не закончилось, или последнее известное занятие для прошедшей карточки, или `null`. При одинаковом времени порядок задаёт ID. `sessions` отсортирован по `startsAt`, затем ID. У `Home.upcoming` и `Calendar.next` в `session` помещается именно ближайшее незавершённое занятие выбранной личной записи. У `Home.featured` всегда есть незавершённое занятие. `ClubDetail.nextEvent` — ближайшая незавершённая встреча клуба, при её отсутствии — `null`. Дата, место, ссылка и прежняя аудитория могут быть неизвестны. `number` остаётся строкой, включая ведущий ноль. `role` — текст для экрана профиля, например «Участник ITAM».
 
-У гостя `viewer` равен `{"registration":null,"saved":false}`. В переходном HTTP-адаптере можно локально добавить `viewer.attendance: null` для совместимости деструктуризации. Место занятия показывается актуальным для всех, `previousRoom` берётся из последнего подтверждённого изменения аудитории. В контенте демо `isDemo: true`; маркировка должна быть видна пользователю на карточках и в сводке. `externalUrl`, `chatUrl` и ссылки сервисов отдавать только при подтверждённом адресе. Для сервиса с неизвестным адресом оба назначения могут быть `null`; UI потребуется состояние «ссылка недоступна». Так же обрабатываются пустой `chatUrl` и `teamFinder`.
+У гостя `viewer` равен `{"registration":null,"saved":false,"planned":false}`. `saved` — основной флаг API, `planned` — его эквивалент для текущего frontend. Оба поля отражают одно состояние. В переходном HTTP-адаптере можно локально добавить `viewer.attendance: null` для совместимости деструктуризации. Место занятия показывается актуальным для всех, `previousRoom` берётся из последнего подтверждённого изменения аудитории. В контенте демо `isDemo: true`; маркировка должна быть видна пользователю на карточках и в сводке. `externalUrl`, `chatUrl` и ссылки сервисов отдавать только при подтверждённом адресе. Для сервиса с неизвестным адресом оба назначения могут быть `null`; UI потребуется состояние «ссылка недоступна». Так же обрабатываются пустой `chatUrl` и `teamFinder`.
 
 ## Первый срез. Каталог и карточки
 
 Все пять маршрутов в таблице реализованы. Запрос без `Authorization` считается гостевым. Если заголовок передан, сервер проверяет его по общим правилам. Внутренние карточки получают `registrationState: "disabled"`, внешние — `"external"`. `seatsLeft` всегда `null`, `viewer` содержит пустое гостевое состояние. `teamFinder` остаётся `null` до подтверждения ссылки.
 
-Каталог группирует `Activity` по `kind`, включая секцию `course`. У каждой активности `origin.scope` равен `external` при `external: true` и `misis` в остальных случаях. `origin.name` берётся из `organizer`. Клубы относятся к `misis`. Для урока опубликованного курса того же набора данных заполнены `courseId`, `lessonNumber` и `course`. У остальных активностей эти поля равны `null`.
+Секция `course` возвращает опубликованные `CourseSummary` с ID из `courses`. Счётчик считает курсы. Курсы доступны в областях «Все» и «В МИСИС», включая курсы без расписания. Поиск проверяет поля курса и видимые в каталоге связанные уроки. Уроки остаются доступны по прямым ссылкам `/api/activities/{activityId}`. Остальные активности группируются по `kind`. `wins` равен `null`, пока нет подтверждённых данных, и клиент скрывает блок результатов. У каждой активности `origin.scope` равен `external` при `external: true` и `misis` в остальных случаях. `origin.name` берётся из `organizer`. Клубы относятся к `misis`. Для урока опубликованного курса того же набора данных заполнены `courseId`, `lessonNumber` и `course`. У остальных активностей эти поля равны `null`.
 
 | Метод и URL | Авторизация | Параметры и JSON запроса | Успех, JSON ответа | Ошибки |
 |---|---|---|---|---|
@@ -153,11 +162,11 @@ type Wrapped = {
 | `GET /api/clubs/{clubId}` | Г | Путь `clubId`. Без query и тела. | `200 ClubDetail` | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND` |
 | `GET /api/activities/{activityId}/similar` | Г | Путь `activityId`, query `limit` — целое 1–12, по умолчанию 3. Без тела. | `200 Activity[]` | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND` |
 
-Для небольшого каталога демо предлагается выдача без пагинации. Секции упорядочены как в моках: `course`, `hackathon`, `internship`, `meetup`, `club`. `counts` содержит все пять ключей, учитывает `q` и `scope` и отражает объём категорий до применения фильтра `category`. Пустые секции пропускаются. Поиск без совпадений даёт `200` и пустой `sections`. Черновое правило поиска: регистр и «ё/е» игнорируются, все слова запроса должны встретиться как подстроки в названии, описании, теме, формате, организаторе, категории, уровне, тегах или тексте клуба. Моковый эвристический обрез суффиксов оставлен для обсуждения. Порядок активностей — ближайшее расписание или дедлайн при отсутствии расписания, без даты в конце, при равенстве по ID. Для клубов — по названию и ID.
+Для небольшого каталога демо предлагается выдача без пагинации. Секции упорядочены как в моках: `course`, `hackathon`, `internship`, `meetup`, `club`. `counts` содержит все пять ключей, учитывает `q` и `scope` и отражает объём категорий до применения фильтра `category`. Пустые секции пропускаются. Поиск без совпадений даёт `200` и пустой `sections`. Черновое правило поиска: регистр и «ё/е» игнорируются, все слова запроса должны встретиться как подстроки в названии, описании, теме, формате, организаторе, категории, уровне, тегах или тексте клуба. Моковый эвристический обрез суффиксов оставлен для обсуждения. Порядок активностей — ближайшее расписание или дедлайн при отсутствии расписания, без даты в конце, при равенстве по ID. Курсы и клубы упорядочены по названию и ID.
 
 Прошедшие активности скрываются из выдачи, если все занятия завершились или у карточки без занятий истёк дедлайн. Активности без дат остаются допустимыми. Прямые ссылки на опубликованные карточки продолжают работать, включая встречи, скрытые из каталога и доступные из клуба. «Похожее» ранжируется по числу общих уникальных меток (тема входит в набор вместе с тегами), затем в порядке каталога. Из кандидатов исключаются сама карточка, скрытые и прошедшие активности. `200 []` означает отсутствие похожих у доступной карточки. Клуб выбирает ближайшую незавершённую опубликованную активность типа `meetup`, включая скрытые встречи. Действующим считается занятие с `endsAt > now`. При отсутствии действующих занятий деталь использует занятие с максимальным `startsAt`, при равенстве — с меньшим ID.
 
-Карточка опубликованного курса включает опубликованные уроки того же набора данных по возрастанию `lessonNumber`, в том числе прошедшие уроки. `nextLesson` выбирается по ближайшему незавершённому занятию, при равенстве времени порядок задаёт ID активности. Курс без доступных уроков возвращает `lessons: []` и `nextLesson: null`. В гостевом срезе `enrollmentOpen` и `enrolled` равны `false`. `platformUrl` заполняется при подтверждённом адресе.
+Карточка опубликованного курса включает опубликованные уроки того же набора данных по возрастанию `lessonNumber`, в том числе прошедшие уроки. `nextLesson` выбирается по ближайшему незавершённому занятию, при равенстве времени порядок задаёт ID активности. Для урока с расписанием, у которого все занятия закончились, `pastLessons` содержит одну строку с началом последнего занятия. История упорядочена по дате от ранней к поздней. `progress.done` считает такие уроки, `progress.total` — все опубликованные уроки курса, включая уроки без расписания. Посещение неизвестно, поэтому `attended` равен `null`. Курс без доступных уроков возвращает `lessons: []`, `pastLessons: []` и `nextLesson: null`. В этом срезе `homeworks: []`, `enrollmentOpen: false` и `enrolled: false`. `platformUrl` заполняется при подтверждённом адресе.
 
 ## Профиль и личные действия
 
@@ -229,9 +238,8 @@ type Wrapped = {
 
 | Участок | Предлагаемая форма и совместимость |
 |---|---|
-| Курс в каталоге | Новый клиент ждёт `CourseSummary[]` в секции `course`, где `id` открывает `#/course/:id`. Минимум для клиента — `id, title, topic, level, art, color, enrollmentOpen, enrolled, nextLesson`. `nextLesson` — `Activity \| null`. Для записанных текущий UI читает `progress.done/total`. Секция сегодня содержит `Activity[]`, поэтому смену формы согласовать и выпускать вместе с адаптером. |
 | Запись на курс | Кандидаты `POST /api/courses/{courseId}/enrollment`, `DELETE /api/courses/{courseId}/enrollment` и `GET /api/me/courses`. Запись и выход относятся к текущему пользователю и повторяемы. Одна запись даёт право на все уроки курса. Для совместимости UI сервер или адаптер может проецировать её в `viewer.registration` с `via: 'course'` и `courseId`. Такой объект отличается от прямой `Registration`. Решить, какие карточки остаются доступны для прямой записи и что делать при закрытом наборе. |
-| Планы | Сохранение и снятие используют одну связь пользователя с активностью, независимо от прямой записи. В черновике выше путь `/api/activities/{activityId}/saved/me` и флаг `viewer.saved`. Мок использует `/api/me/plans/{activityId}` с ответом `{activityId, planned}` и `viewer.planned`. Согласовать одну форму или выполнить перевод в адаптере. При совместном наличии обеих связей календарь показывает один элемент и сохраняет признак плана после отмены регистрации. |
+| Планы | Сохранение и снятие используют одну связь пользователя с активностью, независимо от прямой записи. В черновике выше путь `/api/activities/{activityId}/saved/me` и флаг `viewer.saved`. Мок использует `/api/me/plans/{activityId}` с ответом `{activityId, planned}`. Для чтения API уже отдаёт `viewer.planned` как эквивалент `viewer.saved`. Путь для записи остаётся предложением. При совместном наличии обеих связей календарь показывает один элемент и сохраняет признак плана после отмены регистрации. |
 | Календарь и главная | Сохранить `{items, deadlines, next}`, московские границы и отдельную дату дедлайна. Кандидаты для календаря — `CalendarItem.external`, статус `planned` при одном сохранении и стабильная ссылка на цель дедлайна. При записи и плане статус `registered`, при этом независимый признак сохранения остаётся. Предлагаем включать в `next` и `Home.upcoming` уроки подтверждённого курса, а внешнее событие — в личную часть после сохранения. Стажировки и их дедлайны исключаются из всего календаря. |
 | Задания | Дополнительный объём. Мок предполагает `GET /api/homeworks/{id}`, `POST /api/homeworks/{id}/submissions` с `{answer}`, поля `Home.homework`, `Course.homeworks`, `CourseSummary.openHomework` и календарный дедлайн `kind: 'homework'`. Доступ к персональному ответу зависит от подтверждённого пользователя, право сдачи — от записи на курс и согласованных правил. Формы задания, статусы, сроки, источник данных и выдача ссылок требуют отдельного решения. |
 

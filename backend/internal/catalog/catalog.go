@@ -43,22 +43,48 @@ func (s *Store) List(ctx context.Context, query, category, scope string) (Listin
 		Counts:     make(map[string]int, len(categories)),
 		Sections:   make([]Section, 0, len(categories)),
 	}
+	var courses []CourseDetail
+	if scope != "external" {
+		courses, err = readCourses(ctx, tx, now, "")
+		if err != nil {
+			return Listing{}, err
+		}
+	}
+	courseByID := make(map[string]*CourseDetail, len(courses))
+	for i := range courses {
+		courseByID[courses[i].ID] = &courses[i]
+	}
+	lessonMatches := make(map[string]bool)
+	categoryNames := make(map[string]string, len(categories))
+	for _, c := range categories {
+		categoryNames[c.ID] = c.Title + " " + c.Short
+	}
 	byKind := make(map[string][]Activity)
 	for _, record := range activities {
-		if !record.visibleInList(now) || (scope != "" && scope != record.Origin.Scope) {
-			continue
-		}
 		a := record.Activity
-		title := ""
-		for _, c := range categories {
-			if c.ID == a.Kind {
-				title = c.Title + " " + c.Short
-				break
+		if a.CourseID != nil {
+			if course := courseByID[*a.CourseID]; course != nil {
+				course.considerNextLesson(a, now)
 			}
 		}
-		if matches(words, a.Title, a.Description, value(a.Topic), value(a.Format), a.Organizer,
-			a.Kind, title, value(a.Level), strings.Join(a.Tags, " ")) {
+		if !record.visibleInList(now) || (scope != "" && scope != a.Origin.Scope) {
+			continue
+		}
+		if !matches(words, a.Title, a.Description, value(a.Topic), value(a.Format), a.Organizer,
+			a.Kind, categoryNames[a.Kind], value(a.Level), strings.Join(a.Tags, " ")) {
+			continue
+		}
+		if a.Kind != "course" {
 			byKind[a.Kind] = append(byKind[a.Kind], a)
+		} else if a.CourseID != nil {
+			lessonMatches[*a.CourseID] = true
+		}
+	}
+	matchingCourses := make([]CourseSummary, 0, len(courses))
+	for _, course := range courses {
+		if lessonMatches[course.ID] || matches(words, course.Title, course.About, value(course.Topic),
+			value(course.Level), value(course.Format), "course курс Курсы", strings.Join(course.Tags, " ")) {
+			matchingCourses = append(matchingCourses, course.CourseSummary)
 		}
 	}
 	matchingClubs := make([]Club, 0, len(clubs))
@@ -72,7 +98,11 @@ func (s *Store) List(ctx context.Context, query, category, scope string) (Listin
 		group := byKind[c.ID]
 		count := len(group)
 		var items any = group
-		if c.ID == "club" {
+		switch c.ID {
+		case "course":
+			count = len(matchingCourses)
+			items = matchingCourses
+		case "club":
 			count = len(matchingClubs)
 			items = matchingClubs
 		}

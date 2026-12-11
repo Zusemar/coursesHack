@@ -113,7 +113,7 @@ frontend/
 | `getMe()` | `GET /api/me` | `User` |
 | `setInterests(list)` | `PUT /api/me/interests` | `string[]` |
 | `getHome()` | `GET /api/home` | `{ upcoming, featured, services, newEvents, forYou }` |
-| `getCatalog({ query, type })` | `GET /api/catalog?q=&type=course\|event\|club` | `{ courses, events, clubs }` |
+| `getCatalog({ query, category, scope })` | `GET /api/catalog?q=&category=&scope=` | `{ categories, counts, sections, teamFinder, wins }` |
 | `getActivity(id)` | `GET /api/activities/:id` | `Activity` |
 | `getClub(id)` | `GET /api/clubs/:id` | `Club` с `nextEvent` |
 | `register(id)` | `POST /api/activities/:id/registrations` | `Registration`, повтор возвращает ту же запись |
@@ -142,7 +142,7 @@ frontend/
 | `addToPlans(id)` / `removeFromPlans(id)` | `PUT` / `DELETE /api/me/plans/:activityId` | `{ activityId, planned }` |
 | `sendFeedback({ type, text, subject })` | `POST /api/feedback` (`type: idea \| bug \| appeal`) | `Feedback` |
 
-`getCatalog` теперь принимает `category` вместо `type` и `scope`: `GET /api/catalog?q=&category=course|hackathon|internship|meetup|club&scope=misis|external` → `{ categories, counts, sections: [{ id, title, items }], teamFinder }`. `getHome` вместо `forYou` отдаёт `recommendations`.
+Секция `course` использует ID курсов для ссылок на `#/course/:id`. Сервер возвращает `wins: null` и `teamFinder: null` при отсутствии подтверждённых данных. Для неизвестной активности сервер возвращает `404 NOT_FOUND` также в маршруте `similar`; экран показывает состояние «Занятие не найдено». Поля серверных ответов описаны в [контракте API](../docs/API.md#первый-срез-каталог-и-карточки).
 
 Ошибки: `{ "code": "...", "message": "текст для пользователя" }`. Коды в моках: `NOT_FOUND`, `NOT_REGISTERED`, `WRONG_CODE`, `EXTERNAL`, `CLOSED`, `INVALID`, `EMPTY`, `NOT_ENROLLED`.
 
