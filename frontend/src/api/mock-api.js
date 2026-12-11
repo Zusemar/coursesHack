@@ -22,7 +22,9 @@ const fail = (code, message) => new Promise((_, reject) => setTimeout(() => reje
 
 function emptyState() {
   return {
-    registrations: [], attendances: [], interests: [...data.user.interests], hidden: [],
+    registrations: [], attendances: [], hidden: [],
+    // Новый участник: интересы и вуз спрашиваем на стартовом экране.
+    interests: [], onboarded: false, fromMisis: true, university: '',
     // Учёба: на старте демо участник уже на курсе Frontend (видно по истории посещений).
     enrollments: ['frontend'],
     submissions: {},
@@ -92,6 +94,10 @@ const courseRef = id => { const c = edu.courses.find(item => item.id === id); re
 // Где проходит активность: в МИСИС (ITAM, клубы, институты) или у внешнего организатора.
 export const originOf = item => ({ scope: item.external ? 'external' : 'misis', name: item.organizer ?? 'ITAM' });
 
+// Студенту другого вуза для прохода в корпус МИСИС нужен гостевой пропуск.
+const ONLINE = /онлайн|у организатора/i;
+const needsGuestPass = (activity, state) => !state.fromMisis && !activity.external && Boolean(activity.session) && !ONLINE.test(activity.session.building);
+
 function viewActivity(activity, state = load()) {
   const registration = registrationFor(activity, state);
   const planned = state.plans.includes(activity.id);
@@ -114,7 +120,30 @@ export function getMe() {
   const state = load();
   const tgUser = globalThis.Telegram?.WebApp?.initDataUnsafe?.user;
   const base = tgUser ? { ...data.user, id: String(tgUser.id), firstName: tgUser.first_name, lastName: tgUser.last_name ?? '' } : data.user;
-  return ok({ ...base, interests: state.interests });
+  return ok({
+    ...base, interests: state.interests, onboarded: state.onboarded, fromMisis: state.fromMisis, university: state.university,
+    role: state.fromMisis ? 'Студент МИСИС · участник ITAM' : `${state.university || 'Студент другого вуза'} · участник ITAM`,
+  });
+}
+
+// PUT /api/me/onboarding { interests, fromMisis, university } — стартовый экран
+export function completeOnboarding({ interests = [], fromMisis = true, university = '' } = {}) {
+  const state = load();
+  state.interests = [...new Set(interests)];
+  state.fromMisis = Boolean(fromMisis);
+  state.university = state.fromMisis ? '' : String(university ?? '').trim();
+  state.onboarded = true;
+  save(state);
+  return getMe();
+}
+
+// PUT /api/me/education { fromMisis, university }
+export function updateEducation({ fromMisis = true, university = '' } = {}) {
+  const state = load();
+  state.fromMisis = Boolean(fromMisis);
+  state.university = state.fromMisis ? '' : String(university ?? '').trim();
+  save(state);
+  return getMe();
 }
 
 // PUT /api/me/interests
@@ -171,13 +200,15 @@ export function getCatalog({ query = '', category = '', scope = '' } = {}) {
     .filter(item => !category || item.id === category)
     .map(item => ({ id: item.id, title: item.title, items: byCategory(item.id) }))
     .filter(section => section.items.length);
-  return ok({ categories: data.categories, counts, sections, teamFinder: data.teamFinder, wins: data.wins });
+  return ok({ categories: data.categories, counts, sections, teamFinder: data.teamFinder, wins: data.wins, fromMisis: state.fromMisis });
 }
 
 // GET /api/activities/:id
 export function getActivity(id) {
   const activity = data.activities.find(item => item.id === id);
-  return activity ? ok({ ...viewActivity(activity), teamFinder: activity.kind === 'hackathon' ? data.teamFinder : null }) : fail('NOT_FOUND', 'Занятие не найдено');
+  if (!activity) return fail('NOT_FOUND', 'Занятие не найдено');
+  const state = load();
+  return ok({ ...viewActivity(activity, state), teamFinder: activity.kind === 'hackathon' ? data.teamFinder : null, guestPass: needsGuestPass(activity, state) });
 }
 
 // GET /api/clubs/:id
