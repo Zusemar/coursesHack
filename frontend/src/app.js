@@ -20,12 +20,16 @@ const SCOPES = [
   { id: 'misis', label: 'В МИСИС' },
   { id: 'external', label: 'Вне вуза' },
 ];
+// Расписание: месяц с точками по дням и список дня под ним, либо список на две недели.
+// Недельная сетка по часам убрана после чекпоинта 2: на телефоне её было не прочитать.
 const CAL_VIEWS = [
-  { id: 'week', label: 'Неделя', days: 7 },
-  { id: '3day', label: '3 дня', days: 3 },
-  { id: 'day', label: 'День', days: 1 },
+  { id: 'month', label: 'Месяц' },
   { id: 'list', label: 'Список', days: 14 },
 ];
+const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const monthStart = key => `${key.slice(0, 7)}-01`;
+const shiftMonth = (key, n) => { const [y, m] = key.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1, 12)).toISOString().slice(0, 10); };
+const monthTitle = key => capitalize(new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${key}T12:00:00Z`)).replace(/\s*г\.$/, ''));
 
 const ui = {
   tab: 'home',
@@ -34,8 +38,7 @@ const ui = {
   catalogQuery: '',
   catalogType: '',
   catalogScope: '',
-  catalogAvailable: false,
-  cal: { view: 'week', anchor: todayKey(), showPublic: true },
+  cal: { view: 'month', anchor: todayKey(), selected: todayKey(), showPublic: true },
   statsPeriod: 'semester',
   onboarded: null,
   mentorDirection: '',
@@ -65,10 +68,11 @@ function back() {
 
 // Шапка как в ITAM.Bot: логотип и кнопка «Чекин», которая открывает отметку на ближайшем занятии.
 const checkinButton = `<button class="checkin-btn" type="button" data-action="checkin">${icons.qr(20)}<span>Чекин</span></button>`;
-const mainBar = () => `<header class="bar"><a class="logo" href="#/" data-tab aria-label="ITAM, на главную">it:am</a>${checkinButton}</header>`;
+const mainBar = () => `<header class="bar"><a class="logo" href="#/" data-tab aria-label="ITAM, на главную"><img src="https://itatmisis.ru/images/itam.svg" alt="" width="70" height="22"></a>${checkinButton}</header>`;
 const innerBar = (label = 'ITAM') => `<header class="bar"><button class="bar-back" type="button" data-action="back">${icons.arrowLeft(22)}<span>${esc(label)}</span></button>${checkinButton}</header>`;
-const pageHead = (eyebrow, title, subtitle = '') => `
-  <div class="page-head"><span class="eyebrow">${esc(eyebrow)}</span><h1 class="title">${esc(title)}</h1>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>`;
+// Первый аргумент — раздел; капс-надзаголовком он больше не выводится, заголовок и так говорит, где ты.
+const pageHead = (_section, title, subtitle = '') => `
+  <div class="page-head"><h1 class="title">${esc(title)}</h1>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>`;
 
 const MONTH_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 function dateTile(session) {
@@ -106,8 +110,18 @@ function place(session, { short = false } = {}) {
   return `${session.building}, ауд. ${session.room}`;
 }
 
+// Обложки в духе itatmisis.ru: у клубов — их настоящие логотипы с сайта ITAM,
+// у остальных — первая буква темы цветом направления на тёмной плашке.
+const CLUB_LOGO = { 'design-club': 'design', 'hack-club': 'hackClub', 'ai-club': 'AI', 'gamedev-club': 'gamedev', 'robotics-club': 'robo', 'acm-club': 'acm', 'ctf-club': 'ctf' };
+const clubLogo = (id, className = 'club-logo') => (CLUB_LOGO[id] ? `<img class="${className}" src="https://itatmisis.ru/images/${CLUB_LOGO[id]}.svg" alt="" loading="lazy">` : '');
+const monogram = item => `<span class="monogram">${esc((item.topic || item.title || '').trim().slice(0, 1))}</span>`;
+// У курсов ITAM Education — их настоящие обложки с edu.itatmisis.ru.
+const courseCover = (item, className = 'cover-img') => (item.cover ? `<img class="${className}" src="${esc(item.cover)}" alt="" loading="lazy">` : '');
+const cover = item => courseCover(item) || clubLogo(item.id) || monogram(item);
+const pills = list => `<span class="pills">${list.filter(Boolean).map(text => `<span class="pill">${esc(text)}</span>`).join('')}</span>`;
+
 function thumb(item) {
-  return `<span class="thumb ${esc(item.color)}">${art(item.art, { strokeWidth: 2.2 })}</span>`;
+  return `<span class="thumb ${esc(item.color)} ${CLUB_LOGO[item.id] ? 'logo' : ''} ${item.cover ? 'photo' : ''}">${cover(item)}</span>`;
 }
 
 // У событий с датой слева плитка даты, у клубов и стажировок — обложка.
@@ -121,7 +135,7 @@ function row({ href, item, title, meta, action, tag = '' }) {
 
 const capitalize = text => text.slice(0, 1).toLocaleUpperCase('ru') + text.slice(1);
 const dot = '<i class="dot">·</i>';
-const join = parts => parts.filter(Boolean).map(esc).join(` ${dot} `);
+const join = parts => [...new Set(parts.filter(Boolean))].map(esc).join(', ');
 const isMultiDay = s => dayKey(s.startsAt) !== dayKey(s.endsAt);
 
 function dateSpan(s) {
@@ -169,8 +183,20 @@ function page(content, { inner = false, className = '', bare = false } = {}) {
   root.innerHTML = `<div class="screen ${inner ? 'inner' : ''} ${bare ? 'bare' : ''} ${className}">${content}</div>${bare ? '' : tabbar()}`;
 }
 
-function section(title, { more, count } = {}) {
-  return `<div class="section-head"><h2>${esc(title)}</h2>${more ? `<button class="more" type="button" ${more}>Все${count ? ` ${count}` : ''} ${icons.arrowRight(16)}</button>` : ''}</div>`;
+function section(title, { more, href, count, nav } = {}) {
+  const all = `Все${count ? ` ${count}` : ''}`;
+  const link = href ? `<a class="more" href="${esc(href)}" data-tab>${all}</a>` : more ? `<button class="more" type="button" ${more}>${all}</button>` : '';
+  const arrows = nav ? `<span class="car-nav"><button class="car-btn" type="button" data-action="car-scroll" data-target="${esc(nav)}" data-dir="-1" aria-label="Пролистать назад">${icons.chevronLeft(18)}</button><button class="car-btn" type="button" data-action="car-scroll" data-target="${esc(nav)}" data-dir="1" aria-label="Пролистать дальше">${icons.chevronRight(18)}</button></span>` : '';
+  return `<div class="section-head"><h2>${esc(title)}</h2>${link}${arrows}</div>`;
+}
+
+// Карточка курса с настоящей обложкой — в каталоге и на главной.
+function courseCard(item) {
+  return `
+    <a class="course" href="#/course/${esc(item.id)}">
+      <span class="course-art ${esc(item.color)} ${item.cover ? 'photo' : ''}">${courseCover(item) || `<span class="cover-word">${esc(item.topic)}</span>`}</span>
+      <span class="course-body"><strong>${esc(item.title)}</strong><small>${join([item.level, item.topic])}</small>${courseStatus(item)}</span>
+    </a>`;
 }
 
 // ---------- Рекомендации ----------
@@ -182,17 +208,22 @@ function recCard(rec) {
   const item = rec.activity;
   recCache.set(item.id, rec);
   const reason = rec.reasons[0];
+  // Обложка как пост ITAM: тёмная со свечением; у урока курса — настоящая обложка, если она пришла.
+  const photo = item.cover || item.course?.cover;
+  const art = photo
+    ? `<img class="pick-photo" src="${esc(photo)}" alt="" loading="lazy">`
+    : clubLogo(item.id, 'pick-logo');
   return `
-    <article class="rec">
-      <a class="rec-link" href="#/activity/${esc(item.id)}">
-        <span class="rec-art ${esc(item.color)}">${art(item.art, { strokeWidth: 1.6 })}<span class="mono">${esc(KIND_LABEL[item.kind])}</span></span>
-        <span class="rec-body">
+    <article class="pick">
+      <a class="pick-link" href="#/activity/${esc(item.id)}">
+        <span class="pick-cover ${photo ? 'photo' : ''}">${art}<span class="pick-kind">${esc(KIND_LABEL[item.kind])}</span></span>
+        <span class="pick-body">
           <strong>${esc(item.title)}</strong>
           <small>${itemMeta(item, { withTime: false })}</small>
-          <span class="why">${icons[REASON_ICON[reason.type]](14)}<span>${esc(reason.text)}</span></span>
+          ${reason ? `<span class="pick-why">${esc(reason.text)}</span>` : ''}
         </span>
       </a>
-      <button class="rec-more" type="button" data-action="rec-menu" data-id="${esc(item.id)}" aria-label="Почему в подборке и настройки">${icons.more(20)}</button>
+      <button class="pick-more" type="button" data-action="rec-menu" data-id="${esc(item.id)}" aria-label="Почему в подборке и настройки">${icons.more(20)}</button>
     </article>`;
 }
 
@@ -205,9 +236,8 @@ function recsBlock(recs, { title = 'Подобрали для вас' } = {}) {
         <button class="chip on" type="button" data-action="interests">Выбрать интересы</button>
       </div>`;
   }
-  return `${section(title)}
-    <p class="muted small sub">Подборка по интересам и посещениям. Нажми ${icons.more(14)}, чтобы узнать почему.</p>
-    <div class="recs">${recs.map(recCard).join('')}</div>`;
+  return `${section(title, { nav: 'picks' })}
+    <div class="picks" id="picks">${recs.map(recCard).join('')}</div>`;
 }
 
 function openRecMenu(id) {
@@ -248,18 +278,15 @@ async function renderHome(token) {
     const where = s.previousRoom ? `Новая аудитория ${place(s, { short: true })}` : place(s, { short: true });
     hero = `
       <a class="hero ${esc(upcoming.color)}" href="#/my" data-tab>
-        <span class="mono">Ближайшее занятие</span>
-        ${art(upcoming.art, { className: 'hero-art' })}
-        <span class="hero-time">${time(s.startsAt)}</span>
-        <span class="hero-title small">${esc(upcoming.title)}</span>
-        <span class="hero-foot"><b>${join([dayLabel(s.startsAt), where])}</b></span>
+        ${pills([capitalize(dayLabel(s.startsAt)), time(s.startsAt), where])}
+        <span class="hero-kicker">Ближайшее занятие</span>
+        <span class="hero-title">${esc(upcoming.title)}</span>
       </a>`;
   } else if (featured) {
     const s = featured.session;
     hero = `
       <a class="hero ${esc(featured.color)}" href="#/activity/${esc(featured.id)}">
         <span class="mono">Курс <i>/</i> ${esc(featured.topic)}</span>
-        ${art(featured.art, { className: 'hero-art' })}
         <span class="hero-title">${esc(featured.title).replace(' ', '<br>')}</span>
         <span class="hero-foot"><b>${join([s.label, `${shortDate(s.startsAt)}, ${time(s.startsAt)}`])}</b>${icons.arrowRight(22)}</span>
       </a>`;
@@ -270,18 +297,21 @@ async function renderHome(token) {
       <span class="tile-icon ${esc(service.icon)}">${icons[service.icon](22)}</span><strong>${esc(service.title)}</strong>
     </a>`).join('');
 
-  const fresh = upcoming ? '' : `
-    <h2>Новые события</h2>
-    <div class="rows">${home.newEvents.map(item => row({ href: `#/activity/${item.id}`, item, title: item.title })).join('')}</div>`;
+  const courses = home.courses?.length ? `
+    ${section('Курсы', { href: '#/catalog/course', count: home.courses.length, nav: 'home-courses' })}
+    <div class="courses" id="home-courses">${home.courses.map(courseCard).join('')}</div>` : '';
+  const fresh = home.newEvents.length ? `
+    ${section('Скоро в ITAM', { href: '#/catalog' })}
+    <div class="rows">${home.newEvents.map(item => row({ href: `#/activity/${item.id}`, item, title: item.title })).join('')}</div>` : '';
 
   page(`
     ${mainBar()}
-    ${pageHead('ITAM · МИСИС', 'Для вас', 'Ближайшее занятие, сервисы и подборка по интересам')}
+    ${pageHead('', 'Для вас')}
     ${hero}
-    <h2>Сервисы ITAM</h2>
-    <div class="tiles">${services}</div>
+    <nav class="tiles" aria-label="Сервисы ITAM">${services}</nav>
     ${home.homework.length ? `<h2>Задания</h2><div class="rows">${home.homework.map(homeworkRow).join('')}</div>` : ''}
     ${recsBlock(home.recommendations)}
+    ${courses}
     ${fresh}`);
 }
 
@@ -291,14 +321,13 @@ function renderCatalog(category = '') {
   ui.catalogType = category;
   page(`
     ${mainBar()}
-    ${pageHead('Афиша ITAM', 'Каталог', 'Курсы, хакатоны, стажировки, митапы и клубы')}
+    ${pageHead('', 'Каталог')}
     <label class="search">
       ${icons.search(22)}
       <span class="sr-only">Поиск по каталогу</span>
       <input id="catalog-query" type="search" placeholder="Название, тема или формат" autocomplete="off" enterkeyhint="search" value="${esc(ui.catalogQuery)}">
     </label>
     <div class="segmented three" role="group" aria-label="Где проходит" id="catalog-scope"></div>
-    <div class="catalog-for" id="catalog-for"></div>
     <div class="chips" role="group" aria-label="Категория" id="catalog-chips"></div>
     <div id="catalog-results">${loading()}</div>`);
 
@@ -342,16 +371,12 @@ function teamFinderPromo(teamFinder) {
 let catalogToken = 0;
 async function updateCatalog() {
   const token = ++catalogToken;
-  const { categories, counts, sections, teamFinder, wins, fromMisis, institute } = await api.getCatalog({ query: ui.catalogQuery, category: ui.catalogType, scope: ui.catalogScope, available: ui.catalogAvailable });
+  const { categories, counts, sections, teamFinder, wins, fromMisis, institute } = await api.getCatalog({ query: ui.catalogQuery, category: ui.catalogType, scope: ui.catalogScope });
   const target = document.querySelector('#catalog-results');
   const chips = document.querySelector('#catalog-chips');
   if (token !== catalogToken || !target) return;
 
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
-  // Студент любого института видит, что ему доступно. Без института — подсказка его указать.
-  document.querySelector('#catalog-for').innerHTML = fromMisis && !institute
-    ? `<button class="more" type="button" data-action="education">${icons.home(16)}Укажи свой институт — отметим, что тебе доступно ${icons.arrowRight(16)}</button>`
-    : `<button class="toggle" type="button" data-action="catalog-available" aria-pressed="${ui.catalogAvailable}">${icons.check(14)}Только доступное мне${institute ? ` · ${esc(institute.short)}` : ''}</button>`;
   document.querySelector('#catalog-scope').innerHTML = SCOPES.map(s => `<button type="button" data-action="catalog-scope" data-scope="${s.id}" aria-pressed="${ui.catalogScope === s.id}">${s.label}</button>`).join('');
   // Категории, которых нет в выбранной области (например, курсы вне вуза), прячем.
   chips.innerHTML = [{ id: '', short: 'Все' }, ...categories.filter(type => counts[type.id] || ui.catalogType === type.id)].map(type => {
@@ -363,15 +388,11 @@ async function updateCatalog() {
 
   const all = !ui.catalogType;
   const limit = all ? 3 : Infinity;
-  const head = s => (all ? section(s.title, { more: `data-action="catalog-type" data-type="${s.id}"`, count: s.items.length > limit ? s.items.length : 0 }) : '');
+  const head = s => (all ? section(s.title, { more: `data-action="catalog-type" data-type="${s.id}"`, count: s.items.length > limit || s.id === 'course' ? s.items.length : 0, nav: s.id === 'course' ? 'catalog-courses' : '' }) : '');
 
   const parts = sections.map(s => {
     if (s.id === 'course') {
-      return `${head(s)}<div class="courses">${s.items.map(item => `
-        <a class="course" href="#/course/${esc(item.id)}">
-          <span class="course-art ${esc(item.color)}">${art(item.art, { strokeWidth: 1.6 })}</span>
-          <span class="course-body"><strong>${esc(item.title)}</strong><small>${join([item.level, item.topic])}</small>${courseStatus(item)}</span>
-        </a>`).join('')}</div>`;
+      return `${head(s)}<div class="courses ${all ? '' : 'grid'}" id="catalog-courses">${s.items.map(courseCard).join('')}</div>`;
     }
     const list = s.items.slice(0, limit);
     const rows = s.id === 'club'
@@ -386,7 +407,7 @@ async function updateCatalog() {
   // В «Хакатонах» TeamFinder виден даже без результатов поиска.
   if (!sections.length && ui.catalogType === 'hackathon') parts.push(teamFinderPromo(teamFinder));
   const scopeNote = ui.catalogScope === 'external' && !ui.catalogType ? '<p class="hint small">Регистрация на внешние события — у организатора. Добавьте событие в планы, чтобы оно появилось в расписании.</p>' : '';
-  target.innerHTML = (parts.length ? scopeNote + parts.join('') : '') || `<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все»${ui.catalogAvailable ? ' или выключи «Только доступное мне»' : ''}.</p>`;
+  target.innerHTML = (parts.length ? scopeNote + parts.join('') : '') || `<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все».</p>`;
   if (!sections.length && ui.catalogType === 'hackathon') target.insertAdjacentHTML('afterbegin', '<p class="empty">По запросу хакатонов нет.</p>');
 }
 
@@ -401,7 +422,7 @@ async function renderActivity(id, token) {
   }
   const s = activity.session;
   const { registration, attendance } = activity.viewer;
-  const [kind, stage] = activity.eyebrow.split(' / ');
+  const [kind] = activity.eyebrow.split(' / ');
   const deadlinePassed = activity.deadline && new Date(activity.deadline) < new Date();
 
   let action;
@@ -458,12 +479,10 @@ async function renderActivity(id, token) {
   page(`
     ${innerBar()}
     <div class="poster ${esc(activity.color)}">
-      <span class="mono">${esc(activity.series)}</span>
-      ${art(activity.art, { className: 'poster-art' })}
-      <span class="poster-number">${esc(activity.number)}</span>
+      ${pills([kind, s?.startsAt ? shortDate(s.startsAt) : '', activity.clubId ? '' : activity.series])}
+      ${clubLogo(activity.clubId, 'poster-logo')}
+      <h1 class="poster-title">${esc(activity.title)}</h1>
     </div>
-    <p class="mono accent">${esc(kind)} <i>/</i> ${esc(stage)}</p>
-    <h1 class="title tight">${esc(activity.title)}</h1>
     <p class="lead">${esc(activity.description)}</p>
     <ul class="facts">${facts.join('')}</ul>
     ${activity.course ? `<div class="rows">${linkRow({ href: `#/course/${activity.course.id}`, icon: 'book', title: activity.course.title, meta: 'Все уроки и задания курса' })}</div>` : ''}
@@ -479,7 +498,7 @@ async function doRegister(id, button) {
     haptic('success');
     toast('Вы записаны');
     ui.tab = 'my';
-    if (activity.session) ui.cal.anchor = dayKey(activity.session.startsAt);
+    if (activity.session) ui.cal.anchor = ui.cal.selected = dayKey(activity.session.startsAt);
     go('#/my');
   } catch (error) {
     haptic('error');
@@ -492,25 +511,31 @@ async function doRegister(id, button) {
 
 function calRange() {
   const { view, anchor } = ui.cal;
-  if (view === 'week' || view === 'list') {
+  if (view === 'list') {
     const from = weekStart(anchor);
-    return { from, to: addDays(from, view === 'list' ? 13 : 6) };
+    return { from, to: addDays(from, 13) };
   }
-  const days = CAL_VIEWS.find(item => item.id === view).days;
-  return { from: anchor, to: addDays(anchor, days - 1) };
+  // Месяц целыми неделями: с понедельника первой недели до воскресенья последней.
+  const first = monthStart(anchor);
+  const last = addDays(shiftMonth(first, 1), -1);
+  return { from: weekStart(first), to: addDays(weekStart(last), 6) };
 }
 
 function shiftCalendar(direction) {
-  const { view } = ui.cal;
-  const step = { week: 7, '3day': 3, day: 1, list: 14 }[view];
-  ui.cal.anchor = addDays(view === 'week' || view === 'list' ? weekStart(ui.cal.anchor) : ui.cal.anchor, direction * step);
+  if (ui.cal.view === 'list') {
+    ui.cal.anchor = addDays(weekStart(ui.cal.anchor), direction * 14);
+  } else {
+    ui.cal.anchor = shiftMonth(ui.cal.anchor, direction);
+    const today = todayKey();
+    ui.cal.selected = monthStart(today) === monthStart(ui.cal.anchor) ? today : monthStart(ui.cal.anchor);
+  }
   updateCalendar();
 }
 
 async function renderMy(token) {
   page(`
     ${mainBar()}
-    ${pageHead('Моё расписание', 'Расписание', 'Занятия и мероприятия, на которые ты записался, и афиша ITAM')}
+    ${pageHead('', 'Расписание', 'Твои занятия и открытые события ITAM')}
     <div id="cal-next"></div>
     <div class="cal-controls">
       <div class="segmented" role="tablist" aria-label="Вид расписания">
@@ -523,10 +548,9 @@ async function renderMy(token) {
         <button class="chip" type="button" data-action="cal-today">Сегодня</button>
       </div>
       <div class="cal-legend">
-        <span><i class="sw mine"></i>Мои записи</span>
-        <span><i class="sw planned"></i>В планах</span>
-        <button class="toggle" type="button" data-action="cal-public" aria-pressed="${ui.cal.showPublic}"><i class="sw public"></i>Афиша ITAM</button>
-        <span><i class="sw deadline"></i>Дедлайн</span>
+        <span><i class="dot-mine"></i>Мои</span>
+        <span><i class="dot-deadline"></i>Дедлайны</span>
+        <button class="toggle" type="button" data-action="cal-public" aria-pressed="${ui.cal.showPublic}"><i class="dot-public"></i>Афиша ITAM</button>
       </div>
     </div>
     <div id="cal-body">${loading()}</div>`, { className: 'wide' });
@@ -541,7 +565,7 @@ async function updateCalendar() {
   const body = document.querySelector('#cal-body');
   if (token !== calToken || !body) return;
 
-  document.querySelector('#cal-range').textContent = rangeLabel(from, to);
+  document.querySelector('#cal-range').textContent = ui.cal.view === 'list' ? rangeLabel(from, to) : monthTitle(ui.cal.anchor);
   document.querySelectorAll('[data-action="cal-view"]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.view === ui.cal.view)));
   document.querySelector('[data-action="cal-public"]').setAttribute('aria-pressed', String(ui.cal.showPublic));
   document.querySelector('#cal-next').innerHTML = nextCard(data.next);
@@ -551,11 +575,7 @@ async function updateCalendar() {
   const days = [];
   for (let key = from; key <= to; key = addDays(key, 1)) days.push(key);
 
-  body.innerHTML = ui.cal.view === 'list' ? agenda(days, items, deadlines) : grid(days, items, deadlines);
-  const mineCount = data.items.filter(item => item.mine).length;
-  if (!mineCount && ui.cal.view !== 'list') {
-    body.insertAdjacentHTML('beforeend', `<p class="hint cal-hint">В эти дни у тебя нет записей. ${ui.cal.showPublic ? 'Пунктиром показана афиша ITAM: нажми на событие, чтобы записаться.' : 'Включи «Афиша ITAM», чтобы увидеть, что проходит.'}</p>`);
-  }
+  body.innerHTML = ui.cal.view === 'list' ? agenda(days, items, deadlines) : monthView(days, items, deadlines);
 }
 
 function nextCard(next) {
@@ -689,7 +709,33 @@ function grid(days, items, deadlines) {
     </div>`;
 }
 
-function agenda(days, items, deadlines) {
+// Месяц: сетка дней с точками событий, под ней — список выбранного дня.
+function monthView(days, items, deadlines) {
+  const today = todayKey();
+  const selected = ui.cal.selected ?? today;
+  const currentMonth = monthStart(ui.cal.anchor);
+  const onDay = key => items.filter(item => dayKey(item.startsAt) <= key && dayKey(item.endsAt) >= key);
+  const cells = days.map(key => {
+    const list = onDay(key);
+    const dots = [
+      list.some(item => item.mine) ? '<i class="dot-mine"></i>' : '',
+      list.some(item => !item.mine) ? '<i class="dot-public"></i>' : '',
+      deadlines.some(item => dayKey(item.date) === key) ? '<i class="dot-deadline"></i>' : '',
+    ].join('');
+    const cls = ['month-day', monthStart(key) !== currentMonth ? 'out' : '', key === today ? 'today' : '', key === selected ? 'selected' : ''].join(' ');
+    const label = capitalize(`${weekdayLong(keyToIso(key))}, ${longDate(keyToIso(key))}${list.length ? `, событий: ${list.length}` : ''}`);
+    return `<button class="${cls}" type="button" data-action="cal-day" data-day="${key}" aria-label="${esc(label)}" aria-pressed="${key === selected}"><b>${dayNumber(key)}</b><span class="month-dots">${dots}</span></button>`;
+  }).join('');
+  const dayList = agenda([selected], items, deadlines, { emptyText: 'В этот день ничего нет.' });
+  return `
+    <div class="month" role="group" aria-label="${esc(monthTitle(ui.cal.anchor))}">
+      <div class="month-head">${WEEKDAYS.map(day => `<span>${day}</span>`).join('')}</div>
+      <div class="month-grid">${cells}</div>
+    </div>
+    <div class="month-agenda">${dayList}</div>`;
+}
+
+function agenda(days, items, deadlines, { emptyText } = {}) {
   const today = todayKey();
   const blocks = days.map(key => {
     const dayItems = items.filter(item => dayKey(item.startsAt) <= key && dayKey(item.endsAt) >= key);
@@ -707,6 +753,7 @@ function agenda(days, items, deadlines) {
     ];
     return `<section class="agenda-day ${key === today ? 'today' : ''}"><h3>${esc(key === today ? `Сегодня, ${longDate(keyToIso(key))}` : capitalize(`${weekdayLong(keyToIso(key))}, ${longDate(keyToIso(key))}`))}</h3>${rows.join('')}</section>`;
   }).join('');
+  if (!blocks && emptyText) return `<p class="empty">${esc(emptyText)} ${ui.cal.showPublic ? '' : 'Включи «Афиша ITAM» или '}<a class="inline-link" href="#/catalog" data-tab>загляни в каталог</a>.</p>`;
   return blocks || `<p class="empty">За эти две недели ничего нет. ${ui.cal.showPublic ? '' : 'Включи «Афиша ITAM» или '}<a class="inline-link" href="#/catalog" data-tab>загляни в каталог</a>.</p>`;
 }
 
@@ -896,7 +943,7 @@ async function renderProfile(token) {
     ${mainBar()}
     <div class="person">
       <span class="avatar">${esc(user.firstName.slice(0, 1).toLocaleUpperCase('ru'))}</span>
-      <span><small class="eyebrow">Профиль участника</small><strong>${esc(`${user.firstName} ${user.lastName}`.trim())}</strong><small>${esc(user.role)}</small></span>
+      <span><strong>${esc(`${user.firstName} ${user.lastName}`.trim())}</strong><small>${esc(user.role)}</small></span>
     </div>
 
     <a class="summary" href="#/stats">
@@ -920,8 +967,8 @@ async function renderProfile(token) {
     <div class="section-head"><h2>Интересы</h2><button class="more" type="button" data-action="interests">Изменить ${icons.arrowRight(16)}</button></div>
     <div class="chips wrap">${user.interests.length ? user.interests.map(item => `<span class="chip lavender">${esc(item)}</span>`).join('') : '<button class="chip" type="button" data-action="interests">+ Добавить</button>'}</div>
     <div class="section-head"><h2>Где учусь</h2><button class="more" type="button" data-action="education">Изменить ${icons.arrowRight(16)}</button></div>
-    <p class="muted">${user.fromMisis ? (user.institute ? `НИТУ МИСИС · ${esc(user.institute.title)}` : 'НИТУ МИСИС · институт не указан') : `${esc(user.university || 'Другой вуз')} · на очные события в кампусе — гостевой пропуск`}</p>
-    <div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.sparkle(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
+    <p class="muted">${user.fromMisis ? (user.institute ? `НИТУ МИСИС, ${esc(user.institute.title)}${user.group ? `, группа ${esc(user.group)}` : ''}` : 'НИТУ МИСИС · институт не указан') : `${esc(user.university || 'Другой вуз')} · на очные события в кампусе — гостевой пропуск`}</p>
+    <div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.chat(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
     ${api.isMock ? '<button class="link center" type="button" data-action="reset">Сбросить демо-данные</button>' : ''}`);
 }
 
@@ -999,7 +1046,7 @@ async function renderClub(id, token) {
     ${innerBar()}
     <div class="poster ${esc(club.color)} club">
       <span class="mono">${club.eyebrow.split(' / ').map(esc).join(' <i>/</i> ')}</span>
-      ${art(club.art, { className: 'poster-art' })}
+      ${clubLogo(club.id, 'poster-logo')}
       <span class="poster-name">${esc(club.title).replace('-', '-<br>')}</span>
     </div>
     <h2>Чем занимается клуб</h2>
@@ -1056,13 +1103,11 @@ async function renderCourse(id, token) {
 
   page(`
     ${innerBar()}
-    <div class="poster ${esc(course.color)}">
-      <span class="mono">ITAM EDUCATION</span>
-      ${art(course.art, { className: 'poster-art' })}
-      <span class="poster-number">${esc(String(course.progress.total).padStart(2, '0'))}</span>
+    <div class="poster ${esc(course.color)} ${course.cover ? 'photo' : ''}">
+      ${courseCover(course, 'poster-cover')}
+      ${pills(['Курс', course.semester, `${course.progress.total} уроков`])}
+      <h1 class="poster-title">${esc(course.title)}</h1>
     </div>
-    <p class="mono accent">Курс <i>/</i> ${esc(course.semester)}</p>
-    <h1 class="title tight">${esc(course.title)}</h1>
     <p class="lead">${esc(course.about)}</p>
     ${course.enrolled ? `
       <div class="goal">
@@ -1410,18 +1455,28 @@ function applyStartParam() {
 }
 
 // ---------- Стартовый экран для новых участников ----------
-// Один экран: интересы для подборки и вуз. Всё можно пропустить и поменять в профиле.
+// Два коротких шага: интересы для подборки, потом где учишься. Всё можно пропустить и поменять в профиле.
 
-function educationFields({ fromMisis, university, institute }, institutes) {
+const GROUP_RE = /^[А-ЯЁ]{2,6}-\d{2}-\d{1,3}$/;
+const normalizeGroup = value => value.trim().toLocaleUpperCase('ru').replace(/[\s–—_]+/g, '-').replace(/-+/g, '-');
+
+function educationFields({ fromMisis, university, institute, group = '' }, institutes) {
   return `
-    <fieldset class="institutes ${fromMisis ? '' : 'hidden'}" data-institute>
-      <legend>Твой институт</legend>
-      <div class="chips wrap">${institutes.map(item => `<label class="chip pick"><input type="radio" name="institute" value="${esc(item.id)}" ${institute?.id === item.id ? 'checked' : ''}><span>${esc(item.short)}</span></label>`).join('')}</div>
-      <small class="hint small" data-institute-title>${esc(institutes.find(item => item.id === institute?.id)?.title ?? 'Покажем, какие курсы и события открыты твоему институту')}</small>
-    </fieldset>
+    <div class="study ${fromMisis ? '' : 'hidden'}" data-institute>
+      <fieldset class="institutes">
+        <legend>Институт</legend>
+        <div class="chips wrap">${institutes.map(item => `<label class="chip pick"><input type="radio" name="institute" value="${esc(item.id)}" ${institute?.id === item.id ? 'checked' : ''}><span>${esc(item.short)}</span></label>`).join('')}</div>
+        <small class="hint small" data-institute-title>${esc(institutes.find(item => item.id === institute?.id)?.title ?? '')}</small>
+      </fieldset>
+      <label class="field" data-group-field>
+        <span>Академическая группа</span>
+        <input name="group" value="${esc(group)}" placeholder="БИВТ-25-15" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" maxlength="14" aria-describedby="group-hint">
+        <small class="hint small" id="group-hint" data-group-hint>Как в расписании МИСИС. Можно указать позже.</small>
+      </label>
+    </div>
     <label class="choice check">
       <input type="checkbox" name="notMisis" ${fromMisis ? '' : 'checked'}>
-      <span><strong>Я учусь не в МИСИС</strong><small>Курсы и события ITAM открыты и для студентов других вузов. На очные встречи в кампусе оформим гостевой пропуск.</small></span>
+      <span><strong>Я учусь не в МИСИС</strong><small>Курсы ITAM открыты всем. На очные встречи оформим гостевой пропуск.</small></span>
     </label>
     <label class="field ${fromMisis ? 'hidden' : ''}" data-university><span>Вуз (необязательно)</span><input name="university" value="${esc(university)}" placeholder="Например, МФТИ или ВШЭ" autocomplete="organization"></label>`;
 }
@@ -1435,33 +1490,69 @@ function bindEducation(form, institutes) {
     form.querySelector('[data-institute-title]').textContent = institutes.find(item => item.id === input.value)?.title ?? '';
     haptic('light');
   }));
+  // Группа: подсказка формата, ошибка только после ухода с поля.
+  const groupInput = form.group;
+  const hint = form.querySelector('[data-group-hint]');
+  const checkGroup = () => {
+    const value = normalizeGroup(groupInput.value);
+    const bad = value !== '' && !GROUP_RE.test(value);
+    groupInput.toggleAttribute('aria-invalid', bad);
+    hint.classList.toggle('error', bad);
+    hint.textContent = bad ? 'Формат как в расписании: буквы, год, номер — БИВТ-25-15' : 'Как в расписании МИСИС. Можно указать позже.';
+    return !bad;
+  };
+  groupInput.addEventListener('blur', () => { groupInput.value = normalizeGroup(groupInput.value); checkGroup(); });
+  groupInput.addEventListener('input', () => { if (groupInput.hasAttribute('aria-invalid')) checkGroup(); });
+  form.checkGroup = () => form.notMisis.checked || checkGroup();
 }
-const educationValue = form => ({ fromMisis: !form.notMisis.checked, university: form.university.value, institute: form.querySelector('input[name="institute"]:checked')?.value ?? '' });
+const educationValue = form => ({ fromMisis: !form.notMisis.checked, university: form.university.value, institute: form.querySelector('input[name="institute"]:checked')?.value ?? '', group: normalizeGroup(form.group.value) });
 
 async function renderWelcome(token) {
   const [user, options, institutes] = await Promise.all([api.getMe(), api.listInterestOptions(), api.listInstitutes()]);
   if (token !== ui.token) return;
   const selected = new Set(user.interests);
   page(`
-    <header class="bar"><span class="logo">it:am</span></header>
-    <form class="welcome form" id="welcome-form" novalidate>
-      ${pageHead('Добро пожаловать в ITAM', `Привет, ${user.firstName}!`, 'Выбери темы, которые интересны. По ним соберём подборку курсов, хакатонов и митапов.')}
-      <fieldset><legend class="sr-only">Интересы</legend>
+    <form class="welcome form" id="welcome-form" novalidate data-step="1">
+      <header class="welcome-top">
+        <img class="welcome-logo" src="https://itatmisis.ru/images/itam.svg" alt="ITAM" width="64" height="20">
+        <button class="welcome-back" type="button" data-back>${icons.chevronLeft(18)}Назад</button>
+        <span class="welcome-progress" aria-hidden="true"><i></i><i></i></span>
+      </header>
+
+      <section class="welcome-step" data-step-1>
+        <p class="welcome-hello">Привет, ${esc(user.firstName)}</p>
+        <h1 class="welcome-q">Что тебе интересно?</h1>
+        <p class="welcome-note">По этим темам подберём курсы и события. Остальное тоже будет в каталоге.</p>
         <div class="chips wrap">${options.map(item => `<button class="chip ${selected.has(item) ? 'on' : ''}" type="button" data-interest="${esc(item)}" aria-pressed="${selected.has(item)}">${esc(item)}</button>`).join('')}</div>
-      </fieldset>
-      ${educationFields(user, institutes)}
+      </section>
+
+      <section class="welcome-step" data-step-2 hidden>
+        <h1 class="welcome-q">Где ты учишься?</h1>
+        <p class="welcome-note">Чтобы показать события твоего института и подставить группу в расписание.</p>
+        ${educationFields(user, institutes)}
+      </section>
+
       <div class="welcome-actions">
-        <button class="btn orange" type="submit" data-count>Выбери хотя бы одну тему</button>
-        <button class="link center" type="button" data-skip>Пропустить, выберу позже</button>
+        <button class="btn orange" type="submit" data-count>Дальше</button>
+        <button class="link" type="button" data-skip>Пропустить</button>
       </div>
     </form>`, { bare: true });
 
   const form = document.querySelector('#welcome-form');
   const submit = form.querySelector('[data-count]');
-  const sync = () => {
-    submit.disabled = !selected.size;
-    submit.innerHTML = selected.size ? `Собрать подборку · ${countLabel(selected.size, 'тема', 'темы', 'тем')} ${icons.arrowRight(20)}` : 'Выбери хотя бы одну тему';
+  const skip = form.querySelector('[data-skip]');
+  const steps = [form.querySelector('[data-step-1]'), form.querySelector('[data-step-2]')];
+  let step = 1;
+  const show = next => {
+    step = next;
+    form.dataset.step = String(step);
+    steps.forEach((node, i) => { node.hidden = i !== step - 1; });
+    submit.textContent = step === 1 ? 'Дальше' : 'Готово';
+    skip.textContent = step === 1 ? 'Пропустить' : 'Заполню позже';
+    sync();
+    window.scrollTo(0, 0);
   };
+  const sync = () => { submit.disabled = step === 1 && !selected.size; };
   form.querySelectorAll('[data-interest]').forEach(button => button.addEventListener('click', () => {
     const value = button.dataset.interest;
     if (selected.has(value)) selected.delete(value); else selected.add(value);
@@ -1472,16 +1563,22 @@ async function renderWelcome(token) {
   }));
   bindEducation(form, institutes);
   sync();
-  const finish = async interests => {
-    await api.completeOnboarding({ interests, ...educationValue(form) });
+  const finish = async ({ withStudy }) => {
+    await api.completeOnboarding({ interests: [...selected], ...(withStudy ? educationValue(form) : { fromMisis: true }) });
     ui.onboarded = true;
     haptic('success');
-    if (interests.length) toast('Подборка готова — она на главной');
+    if (selected.size) toast('Подборка на главной');
     ui.depth = 0;
     location.replace('#/');
   };
-  form.addEventListener('submit', event => { event.preventDefault(); if (selected.size) finish([...selected]); });
-  form.querySelector('[data-skip]').addEventListener('click', () => finish([]));
+  form.querySelector('[data-back]').addEventListener('click', () => show(1));
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (step === 1) { if (selected.size) show(2); return; }
+    if (!form.checkGroup()) { form.group.focus(); return; }
+    finish({ withStudy: true });
+  });
+  skip.addEventListener('click', () => (step === 1 ? show(2) : finish({ withStudy: false })));
 }
 
 // Профиль: где учусь
@@ -1497,6 +1594,7 @@ async function openEducation() {
   bindEducation(form, institutes);
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    if (!form.checkGroup()) { form.group.focus(); return; }
     await api.updateEducation(educationValue(form));
     dialog.close();
     render();
@@ -1550,7 +1648,7 @@ root.addEventListener('click', event => {
   const link = event.target.closest('a[href^="#"]');
   if (link) {
     event.preventDefault();
-    if (link.dataset.action === 'show-in-calendar') ui.cal.anchor = link.dataset.day;
+    if (link.dataset.action === 'show-in-calendar') ui.cal.anchor = ui.cal.selected = link.dataset.day;
     const href = link.getAttribute('href');
     // Переход по вкладке начинает новую историю раздела.
     if (link.hasAttribute('data-tab')) {
@@ -1569,7 +1667,11 @@ root.addEventListener('click', event => {
   else if (action === 'enroll') doEnroll(control);
   else if (action === 'plan' || action === 'unplan') togglePlan(control);
   else if (action === 'catalog-scope') { ui.catalogScope = control.dataset.scope; updateCatalog(); }
-  else if (action === 'catalog-available') { ui.catalogAvailable = !ui.catalogAvailable; updateCatalog(); }
+  else if (action === 'car-scroll') {
+    const track = document.getElementById(control.dataset.target);
+    const card = track?.firstElementChild;
+    if (card) track.scrollBy({ left: Number(control.dataset.dir) * (card.getBoundingClientRect().width + 10), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
   else if (action === 'feedback') openFeedback({ type: control.dataset.type, subject: control.dataset.subject });
   else if (action === 'leave-course') {
     if (confirm('Покинуть курс? Уроки пропадут из расписания.')) api.leaveCourse(control.dataset.course).then(() => { toast('Вы покинули курс'); render(); });
@@ -1585,7 +1687,8 @@ root.addEventListener('click', event => {
   else if (action === 'catalog-type') setCatalogType(control.dataset.type);
   else if (action === 'cal-view') { ui.cal.view = control.dataset.view; updateCalendar(); }
   else if (action === 'cal-shift') shiftCalendar(Number(control.dataset.dir));
-  else if (action === 'cal-today') { ui.cal.anchor = todayKey(); updateCalendar(); }
+  else if (action === 'cal-today') { ui.cal.anchor = ui.cal.selected = todayKey(); updateCalendar(); }
+  else if (action === 'cal-day') { ui.cal.selected = control.dataset.day; if (monthStart(control.dataset.day) !== monthStart(ui.cal.anchor)) ui.cal.anchor = control.dataset.day; updateCalendar(); }
   else if (action === 'cal-public') { ui.cal.showPublic = !ui.cal.showPublic; updateCalendar(); }
   else if (action === 'history-item') toast(control.dataset.title);
   else if (action === 'heat-cell') toast(control.dataset.title);
@@ -1603,7 +1706,7 @@ root.addEventListener('keydown', event => {
 });
 
 // Линия «сейчас» в расписании сдвигается раз в минуту.
-setInterval(() => { if (document.body.dataset.screen === 'my' && ui.cal.view !== 'list') updateCalendar(); }, 60_000);
+
 
 window.addEventListener('hashchange', render);
 initTelegram();
