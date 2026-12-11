@@ -34,6 +34,7 @@ const ui = {
   catalogQuery: '',
   catalogType: '',
   catalogScope: '',
+  catalogAvailable: false,
   cal: { view: 'week', anchor: todayKey(), showPublic: true },
   statsPeriod: 'semester',
   onboarded: null,
@@ -84,6 +85,8 @@ function statusBadge(item) {
   if (item.viewer.registration) return `<span class="status ok">${icons.check(12)}Вы записаны</span>`;
   if (item.viewer.planned) return `<span class="status accent">${icons.bookmark(12)}В планах</span>`;
   if (item.origin?.scope === 'external') return `<span class="status">${icons.arrowUpRight(12)}Вне МИСИС</span>`;
+  if (['closed', 'unknown'].includes(item.access?.status)) return `<span class="status">${esc(item.access.label.replace('Только для студентов', 'Только'))}</span>`;
+  if (item.access?.status === 'yours') return `<span class="status accent">${icons.home(12)}Твой институт</span>`;
   if (item.seatsLeft != null) return `<span class="status warn">${item.byApplication ? 'По заявке · ' : ''}осталось ${countLabel(item.seatsLeft, 'место', 'места', 'мест')}</span>`;
   if (item.byApplication) return '<span class="status warn">По заявке</span>';
   return '';
@@ -172,7 +175,7 @@ function section(title, { more, count } = {}) {
 
 // ---------- Рекомендации ----------
 
-const REASON_ICON = { interest: 'sparkle', history: 'check', deadline: 'flag', soon: 'clock', popular: 'users' };
+const REASON_ICON = { interest: 'sparkle', institute: 'home', history: 'check', deadline: 'flag', soon: 'clock', popular: 'users' };
 const recCache = new Map();
 
 function recCard(rec) {
@@ -295,6 +298,7 @@ function renderCatalog(category = '') {
       <input id="catalog-query" type="search" placeholder="Название, тема или формат" autocomplete="off" enterkeyhint="search" value="${esc(ui.catalogQuery)}">
     </label>
     <div class="segmented three" role="group" aria-label="Где проходит" id="catalog-scope"></div>
+    <div class="catalog-for" id="catalog-for"></div>
     <div class="chips" role="group" aria-label="Категория" id="catalog-chips"></div>
     <div id="catalog-results">${loading()}</div>`);
 
@@ -338,12 +342,16 @@ function teamFinderPromo(teamFinder) {
 let catalogToken = 0;
 async function updateCatalog() {
   const token = ++catalogToken;
-  const { categories, counts, sections, teamFinder, wins, fromMisis } = await api.getCatalog({ query: ui.catalogQuery, category: ui.catalogType, scope: ui.catalogScope });
+  const { categories, counts, sections, teamFinder, wins, fromMisis, institute } = await api.getCatalog({ query: ui.catalogQuery, category: ui.catalogType, scope: ui.catalogScope, available: ui.catalogAvailable });
   const target = document.querySelector('#catalog-results');
   const chips = document.querySelector('#catalog-chips');
   if (token !== catalogToken || !target) return;
 
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  // Студент любого института видит, что ему доступно. Без института — подсказка его указать.
+  document.querySelector('#catalog-for').innerHTML = fromMisis && !institute
+    ? `<button class="more" type="button" data-action="education">${icons.home(16)}Укажи свой институт — отметим, что тебе доступно ${icons.arrowRight(16)}</button>`
+    : `<button class="toggle" type="button" data-action="catalog-available" aria-pressed="${ui.catalogAvailable}">${icons.check(14)}Только доступное мне${institute ? ` · ${esc(institute.short)}` : ''}</button>`;
   document.querySelector('#catalog-scope').innerHTML = SCOPES.map(s => `<button type="button" data-action="catalog-scope" data-scope="${s.id}" aria-pressed="${ui.catalogScope === s.id}">${s.label}</button>`).join('');
   // Категории, которых нет в выбранной области (например, курсы вне вуза), прячем.
   chips.innerHTML = [{ id: '', short: 'Все' }, ...categories.filter(type => counts[type.id] || ui.catalogType === type.id)].map(type => {
@@ -378,7 +386,7 @@ async function updateCatalog() {
   // В «Хакатонах» TeamFinder виден даже без результатов поиска.
   if (!sections.length && ui.catalogType === 'hackathon') parts.push(teamFinderPromo(teamFinder));
   const scopeNote = ui.catalogScope === 'external' && !ui.catalogType ? '<p class="hint small">Регистрация на внешние события — у организатора. Добавьте событие в планы, чтобы оно появилось в расписании.</p>' : '';
-  target.innerHTML = (parts.length ? scopeNote + parts.join('') : '') || `<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все».</p>`;
+  target.innerHTML = (parts.length ? scopeNote + parts.join('') : '') || `<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все»${ui.catalogAvailable ? ' или выключи «Только доступное мне»' : ''}.</p>`;
   if (!sections.length && ui.catalogType === 'hackathon') target.insertAdjacentHTML('afterbegin', '<p class="empty">По запросу хакатонов нет.</p>');
 }
 
@@ -412,11 +420,15 @@ async function renderActivity(id, token) {
       <p class="hint">Все уроки курса появятся в расписании, задания — в дедлайнах.</p>`;
   } else if (deadlinePassed) {
     action = '<button class="btn ghost" type="button" disabled>Приём заявок закрыт</button>';
+  } else if (activity.access.status === 'unknown') {
+    action = `<button class="btn orange" type="button" data-action="education">Указать институт ${icons.arrowRight(20)}</button><p class="hint">${esc(activity.access.hint)}.</p>`;
+  } else if (activity.access.status === 'closed') {
+    action = `<button class="btn ghost" type="button" disabled>${esc(activity.access.label)}</button><p class="hint">Ниже — похожие события, открытые для всех.</p>`;
   } else {
     const label = { course: 'Записаться на занятие', hackathon: 'Зарегистрироваться' }[activity.kind] ?? 'Записаться на встречу';
     action = `<button class="btn orange" type="button" data-action="register" data-id="${esc(activity.id)}">${label} ${icons.arrowRight(20)}</button>`;
   }
-  const canPlan = s && ['hackathon', 'meetup'].includes(activity.kind) && !registration && !attendance && !deadlinePassed;
+  const canPlan = s && ['hackathon', 'meetup'].includes(activity.kind) && !registration && !attendance && !deadlinePassed && !['closed', 'unknown'].includes(activity.access.status);
   if (canPlan) {
     action += activity.viewer.planned
       ? `<button class="btn lavender" type="button" data-action="unplan" data-id="${esc(activity.id)}">В планах · убрать ${icons.bookmark(20)}</button>`
@@ -439,7 +451,8 @@ async function renderActivity(id, token) {
   if (activity.teamSize) facts.push(`<li>${icons.users(22)}<span><small>Команда</small>${esc(activity.teamSize)}</span></li>`);
   if (activity.format && activity.kind !== 'hackathon') facts.push(`<li>${icons.briefcase(22)}<span><small>Формат</small>${esc(activity.format)}</span></li>`);
   if (activity.startLabel) facts.push(`<li>${icons.clock(22)}<span><small>Старт</small>${esc(activity.startLabel)}</span></li>`);
-  if (!activity.teamSize) facts.push(`<li>${icons.user(22)}<span><small>Для кого</small>${esc(activity.audience)}</span></li>`);
+  if (!activity.external) facts.push(`<li>${icons.home(22)}<span><small>Кому доступно</small>${esc(activity.access.label)}${activity.teamSize ? '' : `<em class="plain">${esc(activity.audience)}</em>`}</span></li>`);
+  else if (!activity.teamSize) facts.push(`<li>${icons.user(22)}<span><small>Для кого</small>${esc(activity.audience)}</span></li>`);
   if (!activity.courseId) facts.push(`<li>${activity.origin.scope === 'external' ? icons.arrowUpRight(22) : icons.home(22)}<span><small>Организатор</small>${esc(activity.origin.name)}<em class="plain">${activity.origin.scope === 'external' ? 'Вне МИСИС: регистрация на сайте организатора' : 'В МИСИС'}</em></span></li>`);
 
   page(`
@@ -907,7 +920,7 @@ async function renderProfile(token) {
     <div class="section-head"><h2>Интересы</h2><button class="more" type="button" data-action="interests">Изменить ${icons.arrowRight(16)}</button></div>
     <div class="chips wrap">${user.interests.length ? user.interests.map(item => `<span class="chip lavender">${esc(item)}</span>`).join('') : '<button class="chip" type="button" data-action="interests">+ Добавить</button>'}</div>
     <div class="section-head"><h2>Где учусь</h2><button class="more" type="button" data-action="education">Изменить ${icons.arrowRight(16)}</button></div>
-    <p class="muted">${user.fromMisis ? 'НИТУ МИСИС' : esc(user.university || 'Другой вуз')}${user.fromMisis ? '' : ' · на очные события в кампусе — гостевой пропуск'}</p>
+    <p class="muted">${user.fromMisis ? (user.institute ? `НИТУ МИСИС · ${esc(user.institute.title)}` : 'НИТУ МИСИС · институт не указан') : `${esc(user.university || 'Другой вуз')} · на очные события в кампусе — гостевой пропуск`}</p>
     <div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.sparkle(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
     ${api.isMock ? '<button class="link center" type="button" data-action="reset">Сбросить демо-данные</button>' : ''}`);
 }
@@ -1060,6 +1073,7 @@ async function renderCourse(id, token) {
       <ul class="facts">
         <li>${icons.user(22)}<span><small>Уровень</small>${esc(course.level)}</span></li>
         <li>${icons.pin(22)}<span><small>Формат</small>${esc(course.format)}</span></li>
+        <li>${icons.home(22)}<span><small>Кому доступно</small>Студентам всех институтов МИСИС<em class="plain">Опыт не нужен, если уровень «С нуля»</em></span></li>
       </ul>`}
     ${action ? `<div class="actions">${action}</div>` : ''}
     ${course.homeworks.length ? `<h2>Задания</h2><div class="rows">${course.homeworks.map(hw => homeworkRow(hw, { withCourse: false })).join('')}</div>` : ''}
@@ -1398,8 +1412,13 @@ function applyStartParam() {
 // ---------- Стартовый экран для новых участников ----------
 // Один экран: интересы для подборки и вуз. Всё можно пропустить и поменять в профиле.
 
-function educationFields({ fromMisis, university }) {
+function educationFields({ fromMisis, university, institute }, institutes) {
   return `
+    <fieldset class="institutes ${fromMisis ? '' : 'hidden'}" data-institute>
+      <legend>Твой институт</legend>
+      <div class="chips wrap">${institutes.map(item => `<label class="chip pick"><input type="radio" name="institute" value="${esc(item.id)}" ${institute?.id === item.id ? 'checked' : ''}><span>${esc(item.short)}</span></label>`).join('')}</div>
+      <small class="hint small" data-institute-title>${esc(institutes.find(item => item.id === institute?.id)?.title ?? 'Покажем, какие курсы и события открыты твоему институту')}</small>
+    </fieldset>
     <label class="choice check">
       <input type="checkbox" name="notMisis" ${fromMisis ? '' : 'checked'}>
       <span><strong>Я учусь не в МИСИС</strong><small>Курсы и события ITAM открыты и для студентов других вузов. На очные встречи в кампусе оформим гостевой пропуск.</small></span>
@@ -1407,12 +1426,20 @@ function educationFields({ fromMisis, university }) {
     <label class="field ${fromMisis ? 'hidden' : ''}" data-university><span>Вуз (необязательно)</span><input name="university" value="${esc(university)}" placeholder="Например, МФТИ или ВШЭ" autocomplete="organization"></label>`;
 }
 
-function bindEducation(form) {
-  form.notMisis.addEventListener('change', () => form.querySelector('[data-university]').classList.toggle('hidden', !form.notMisis.checked));
+function bindEducation(form, institutes) {
+  form.notMisis.addEventListener('change', () => {
+    form.querySelector('[data-university]').classList.toggle('hidden', !form.notMisis.checked);
+    form.querySelector('[data-institute]').classList.toggle('hidden', form.notMisis.checked);
+  });
+  form.querySelectorAll('input[name="institute"]').forEach(input => input.addEventListener('change', () => {
+    form.querySelector('[data-institute-title]').textContent = institutes.find(item => item.id === input.value)?.title ?? '';
+    haptic('light');
+  }));
 }
+const educationValue = form => ({ fromMisis: !form.notMisis.checked, university: form.university.value, institute: form.querySelector('input[name="institute"]:checked')?.value ?? '' });
 
 async function renderWelcome(token) {
-  const [user, options] = await Promise.all([api.getMe(), api.listInterestOptions()]);
+  const [user, options, institutes] = await Promise.all([api.getMe(), api.listInterestOptions(), api.listInstitutes()]);
   if (token !== ui.token) return;
   const selected = new Set(user.interests);
   page(`
@@ -1422,7 +1449,7 @@ async function renderWelcome(token) {
       <fieldset><legend class="sr-only">Интересы</legend>
         <div class="chips wrap">${options.map(item => `<button class="chip ${selected.has(item) ? 'on' : ''}" type="button" data-interest="${esc(item)}" aria-pressed="${selected.has(item)}">${esc(item)}</button>`).join('')}</div>
       </fieldset>
-      ${educationFields(user)}
+      ${educationFields(user, institutes)}
       <div class="welcome-actions">
         <button class="btn orange" type="submit" data-count>Выбери хотя бы одну тему</button>
         <button class="link center" type="button" data-skip>Пропустить, выберу позже</button>
@@ -1443,10 +1470,10 @@ async function renderWelcome(token) {
     haptic('light');
     sync();
   }));
-  bindEducation(form);
+  bindEducation(form, institutes);
   sync();
   const finish = async interests => {
-    await api.completeOnboarding({ interests, fromMisis: !form.notMisis.checked, university: form.university.value });
+    await api.completeOnboarding({ interests, ...educationValue(form) });
     ui.onboarded = true;
     haptic('success');
     if (interests.length) toast('Подборка готова — она на главной');
@@ -1459,18 +1486,18 @@ async function renderWelcome(token) {
 
 // Профиль: где учусь
 async function openEducation() {
-  const user = await api.getMe();
+  const [user, institutes] = await Promise.all([api.getMe(), api.listInstitutes()]);
   const dialog = openSheet(`
     <form class="sheet-body form" method="dialog" novalidate>
       <div class="sheet-head"><strong>Где учусь</strong><button class="icon" type="button" data-close aria-label="Закрыть">${icons.close(20)}</button></div>
-      ${educationFields(user)}
+      ${educationFields(user, institutes)}
       <button class="btn orange" type="submit">Сохранить</button>
     </form>`);
   const form = dialog.querySelector('form');
-  bindEducation(form);
+  bindEducation(form, institutes);
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    await api.updateEducation({ fromMisis: !form.notMisis.checked, university: form.university.value });
+    await api.updateEducation(educationValue(form));
     dialog.close();
     render();
   });
@@ -1542,6 +1569,7 @@ root.addEventListener('click', event => {
   else if (action === 'enroll') doEnroll(control);
   else if (action === 'plan' || action === 'unplan') togglePlan(control);
   else if (action === 'catalog-scope') { ui.catalogScope = control.dataset.scope; updateCatalog(); }
+  else if (action === 'catalog-available') { ui.catalogAvailable = !ui.catalogAvailable; updateCatalog(); }
   else if (action === 'feedback') openFeedback({ type: control.dataset.type, subject: control.dataset.subject });
   else if (action === 'leave-course') {
     if (confirm('Покинуть курс? Уроки пропадут из расписания.')) api.leaveCourse(control.dataset.course).then(() => { toast('Вы покинули курс'); render(); });

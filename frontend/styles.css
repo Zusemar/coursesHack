@@ -703,3 +703,15 @@ dialog.sheet { background: var(--card); box-shadow: inset 0 1px 0 var(--line-str
 .welcome-actions { position: sticky; bottom: 0; display: grid; gap: 6px; margin: 0 calc(var(--pad) * -1); padding: 12px var(--pad) calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--screen) 22%); }
 .welcome-actions .btn:disabled { background: var(--card); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
 .choice.check input { border-radius: 6px; }
+
+/* Институт МИСИС: выбор на старте и в профиле, фильтр «Доступно мне» в каталоге */
+.institutes { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.institutes legend { margin-bottom: 8px; padding: 0; font-size: 1.05rem; font-weight: 650; }
+.chip.pick { display: inline-flex; align-items: center; min-width: 56px; justify-content: center; cursor: pointer; }
+.chip.pick input { position: absolute; opacity: 0; pointer-events: none; }
+.chip.pick:has(input:checked) { border-color: transparent; background: var(--text); color: var(--screen); }
+.chip.pick:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.catalog-for { display: flex; flex-wrap: wrap; gap: 8px; }
+.catalog-for .more { display: inline-flex; align-items: center; gap: 6px; text-align: left; white-space: normal; }
+.catalog-for .toggle svg { opacity: .35; }
+.catalog-for .toggle[aria-pressed="true"] svg { opacity: 1; color: var(--accent-soft); }
