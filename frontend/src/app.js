@@ -15,10 +15,11 @@ const TABS = [
   { id: 'profile', href: '#/profile', label: 'Профиль', icon: 'user' },
 ];
 const KIND_LABEL = { course: 'Урок курса', hackathon: 'Хакатон', internship: 'Стажировка', meetup: 'Митап', club: 'Клуб' };
+// Где проходит: редкий фильтр, поэтому не отдельный переключатель, а первый чип ряда со шторкой.
 const SCOPES = [
-  { id: '', label: 'Все' },
-  { id: 'misis', label: 'В МИСИС' },
-  { id: 'external', label: 'Вне вуза' },
+  { id: '', label: 'Неважно', hint: 'В МИСИС и у других организаторов' },
+  { id: 'misis', label: 'В МИСИС', hint: 'Курсы, клубы и события ITAM в кампусе' },
+  { id: 'external', label: 'Вне вуза', hint: 'Хакатоны и митапы у других организаторов' },
 ];
 // Расписание: месяц с точками по дням и список дня под ним, либо список на две недели.
 // Недельная сетка по часам убрана после чекпоинта 2: на телефоне её было не прочитать.
@@ -327,7 +328,6 @@ function renderCatalog(category = '') {
       <span class="sr-only">Поиск по каталогу</span>
       <input id="catalog-query" type="search" placeholder="Название, тема или формат" autocomplete="off" enterkeyhint="search" value="${esc(ui.catalogQuery)}">
     </label>
-    <div class="segmented three" role="group" aria-label="Где проходит" id="catalog-scope"></div>
     <div class="chips" role="group" aria-label="Категория" id="catalog-chips"></div>
     <div id="catalog-results">${loading()}</div>`);
 
@@ -376,13 +376,12 @@ async function updateCatalog() {
   const chips = document.querySelector('#catalog-chips');
   if (token !== catalogToken || !target) return;
 
-  const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
-  document.querySelector('#catalog-scope').innerHTML = SCOPES.map(s => `<button type="button" data-action="catalog-scope" data-scope="${s.id}" aria-pressed="${ui.catalogScope === s.id}">${s.label}</button>`).join('');
   // Категории, которых нет в выбранной области (например, курсы вне вуза), прячем.
-  chips.innerHTML = [{ id: '', short: 'Все' }, ...categories.filter(type => counts[type.id] || ui.catalogType === type.id)].map(type => {
+  const scope = SCOPES.find(item => item.id === ui.catalogScope) ?? SCOPES[0];
+  const scopeChip = `<button class="chip scope ${scope.id ? 'set' : ''}" type="button" data-action="catalog-scope-menu" aria-haspopup="dialog" aria-label="Где проходит: ${scope.id ? scope.label : 'неважно'}">${scope.id ? scope.label : 'Где проходит'}${icons.chevronDown(16)}</button><span class="chips-sep" aria-hidden="true"></span>`;
+  chips.innerHTML = scopeChip + [{ id: '', short: 'Все' }, ...categories.filter(type => counts[type.id] || ui.catalogType === type.id)].map(type => {
     const on = ui.catalogType === type.id;
-    const n = type.id ? counts[type.id] : total;
-    return `<button class="chip ${on ? 'on' : ''}" type="button" data-action="catalog-type" data-type="${type.id}" aria-pressed="${on}">${esc(type.short)}<span class="count">${n}</span></button>`;
+    return `<button class="chip ${on ? 'on' : ''}" type="button" data-action="catalog-type" data-type="${type.id}" aria-pressed="${on}">${esc(type.short)}</button>`;
   }).join('');
   chips.querySelector('.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 
@@ -406,8 +405,7 @@ async function updateCatalog() {
 
   // В «Хакатонах» TeamFinder виден даже без результатов поиска.
   if (!sections.length && ui.catalogType === 'hackathon') parts.push(teamFinderPromo(teamFinder));
-  const scopeNote = ui.catalogScope === 'external' && !ui.catalogType ? '<p class="hint small">Регистрация на внешние события — у организатора. Добавьте событие в планы, чтобы оно появилось в расписании.</p>' : '';
-  target.innerHTML = (parts.length ? scopeNote + parts.join('') : '') || `<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все».</p>`;
+  target.innerHTML = parts.join('') || `<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все».</p>`;
   if (!sections.length && ui.catalogType === 'hackathon') target.insertAdjacentHTML('afterbegin', '<p class="empty">По запросу хакатонов нет.</p>');
 }
 
@@ -1644,6 +1642,44 @@ async function render() {
   }
 }
 
+// Горизонтальные ряды (чипы, карусели) мышью: колесо над рядом чипов листает его вбок,
+// любой ряд можно тащить. Пальцем всё листается само.
+const H_TRACKS = '.chips:not(.wrap), .picks, .courses:not(.grid)';
+root.addEventListener('wheel', event => {
+  const track = event.target.closest('.chips:not(.wrap)');
+  if (!track || track.scrollWidth <= track.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+  const max = track.scrollWidth - track.clientWidth;
+  const next = Math.min(max, Math.max(0, track.scrollLeft + event.deltaY));
+  if (next === track.scrollLeft) return;
+  event.preventDefault();
+  track.scrollLeft = next;
+}, { passive: false });
+let drag = null;
+root.addEventListener('pointerdown', event => {
+  if (event.pointerType !== 'mouse' || event.button !== 0) return;
+  const track = event.target.closest(H_TRACKS);
+  if (track && track.scrollWidth > track.clientWidth) drag = { track, x: event.clientX, left: track.scrollLeft, moved: false };
+});
+window.addEventListener('pointermove', event => {
+  if (!drag) return;
+  const dx = event.clientX - drag.x;
+  if (!drag.moved && Math.abs(dx) < 6) return;
+  if (!drag.moved) { drag.moved = true; drag.track.classList.add('dragging'); }
+  drag.track.scrollLeft = drag.left - dx;
+});
+window.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const { track, moved } = drag;
+  drag = null;
+  track.classList.remove('dragging');
+  // Отпустили после перетаскивания — это не клик по карточке или чипу.
+  if (moved) track.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); }, { capture: true, once: true });
+});
+// Затухание у края ряда чипов, пока справа есть что листать.
+const markChipEdges = track => track.classList.toggle('more-right', track.scrollLeft + track.clientWidth < track.scrollWidth - 4);
+root.addEventListener('scroll', event => { if (event.target.matches?.('.chips:not(.wrap)')) markChipEdges(event.target); }, true);
+new MutationObserver(() => root.querySelectorAll('.chips:not(.wrap)').forEach(markChipEdges)).observe(root, { childList: true, subtree: true });
+
 root.addEventListener('click', event => {
   const link = event.target.closest('a[href^="#"]');
   if (link) {
@@ -1666,7 +1702,21 @@ root.addEventListener('click', event => {
   else if (action === 'register') doRegister(control.dataset.id, control);
   else if (action === 'enroll') doEnroll(control);
   else if (action === 'plan' || action === 'unplan') togglePlan(control);
-  else if (action === 'catalog-scope') { ui.catalogScope = control.dataset.scope; updateCatalog(); }
+  else if (action === 'catalog-scope-menu') {
+    const dialog = openSheet(`
+      <div class="sheet-body">
+        <div class="sheet-head"><strong>Где проходит</strong><button class="icon" type="button" data-close aria-label="Закрыть">${icons.close(20)}</button></div>
+        <div class="options" role="radiogroup">${SCOPES.map(item => `<button class="option" type="button" role="radio" aria-checked="${ui.catalogScope === item.id}" data-scope="${item.id}"><span><strong>${item.label}</strong><small>${item.hint}</small></span>${ui.catalogScope === item.id ? icons.check(20) : ''}</button>`).join('')}</div>
+      </div>`);
+    dialog.addEventListener('click', event => {
+      const option = event.target.closest('[data-scope]');
+      if (!option) return;
+      ui.catalogScope = option.dataset.scope;
+      haptic('light');
+      dialog.close();
+      updateCatalog();
+    });
+  }
   else if (action === 'car-scroll') {
     const track = document.getElementById(control.dataset.target);
     const card = track?.firstElementChild;

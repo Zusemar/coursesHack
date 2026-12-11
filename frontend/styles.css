@@ -981,3 +981,22 @@ dialog.sheet { background: var(--card); box-shadow: none; }
 .course-body strong, .course-body small { overflow-wrap: anywhere; hyphens: auto; }
 .course-art.photo { aspect-ratio: 1.4; }
 .course-art.photo .cover-img { object-position: center 45%; }
+
+/* Каталог: один ряд — «Где проходит» первым чипом со шторкой, за ним категории без счётчиков. */
+#catalog-chips { align-items: center; }
+.chip.scope { display: inline-flex; align-items: center; gap: 4px; padding-right: 10px; background: none; box-shadow: inset 0 0 0 1px #fafafa26; color: var(--text); }
+.chip.scope.set { background: var(--accent-bg); box-shadow: inset 0 0 0 1px #8174e266; color: var(--accent-text); }
+.chips-sep { flex: none; width: 1px; height: 20px; margin: 0 2px; background: #fafafa1f; }
+.options { display: grid; border-radius: 16px; background: var(--hover); overflow: hidden; }
+.option { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 0; background: none; color: var(--text); text-align: left; }
+.option + .option { box-shadow: inset 0 1px 0 #fafafa0f; }
+.option > span { display: grid; flex: 1; gap: 2px; }
+.option strong { font-size: 1rem; font-weight: 500; }
+.option small { color: var(--muted); font-size: .8125rem; }
+.option svg { color: var(--accent-text); }
+
+/* Ряды, которые можно тащить мышью */
+.chips:not(.wrap), .picks, .courses:not(.grid) { cursor: grab; }
+.dragging { cursor: grabbing; scroll-snap-type: none !important; scroll-behavior: auto !important; user-select: none; }
+.dragging a, .dragging img { pointer-events: none; }
+.chips.more-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), #0000); mask-image: linear-gradient(90deg, #000 calc(100% - 48px), #0000); }

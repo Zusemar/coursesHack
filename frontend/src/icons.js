@@ -18,6 +18,7 @@ export const icons = {
   plus: s => svg('<path d="M12 5v14M5 12h14"/>', s),
   close: s => svg('<path d="M6 6l12 12M18 6 6 18"/>', s),
   chevronLeft: s => svg('<path d="m15 5-7 7 7 7"/>', s),
+  chevronDown: s => svg('<path d="m6 9 6 6 6-6"/>', s),
   chevronRight: s => svg('<path d="m9 5 7 7-7 7"/>', s),
   more: s => svg('<circle cx="5.5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor"/>', s),
   // Был ✦; заменён на сердце: интересы, а не «магия».

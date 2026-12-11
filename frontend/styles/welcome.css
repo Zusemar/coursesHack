@@ -62,3 +62,19 @@
 .welcome-actions .btn { justify-content: center; min-height: 52px; border-radius: 14px; font-size: 1rem; font-weight: 600; }
 .welcome-actions .btn:disabled { background: var(--card); color: var(--muted); }
 .welcome-actions .link { justify-self: center; padding: 10px 16px; color: var(--muted); font-size: .875rem; text-decoration: none; }
+
+/* Тот же блок «Где учусь» в листе профиля: фон листа — --card, поэтому поля и чипы на тон светлее. */
+.sheet .study .institutes { display: grid; gap: 0; margin: 0; padding: 0; border: 0; min-width: 0; }
+.sheet .study .institutes > legend, .sheet .study .field > span { margin-bottom: 10px; padding: 0; color: var(--text); font-size: .9375rem; font-weight: 500; }
+.sheet .study .institutes .hint { margin-top: 8px; font-size: .8125rem; }
+.sheet .study .institutes .hint:empty { display: none; }
+.sheet .study .chips.wrap { gap: 8px; }
+.sheet .study .chip.pick { min-height: 40px; min-width: 60px; justify-content: center; padding: 9px 16px; border: 0; background: var(--hover); color: #e4e4e7; font-size: .9375rem; font-weight: 500; }
+.sheet .study .chip.pick:has(input:checked) { background: var(--text); color: var(--screen); }
+.sheet .study .field { display: grid; gap: 0; }
+.sheet .study .field input[name="group"], .sheet .field[data-university] input {
+  height: auto; min-height: 50px; padding: 12px 16px; border: 0; border-radius: 14px; background: var(--hover);
+  text-align: left; font-size: 1.0625rem; font-weight: 500; letter-spacing: .02em;
+}
+.sheet .study .field input[name="group"]:focus, .sheet .field[data-university] input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.sheet .choice.check { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 0; border-radius: 16px; background: var(--hover); box-shadow: none; }
