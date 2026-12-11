@@ -76,16 +76,9 @@ func creationStatus(created bool) int {
 
 func activityActionHandler(param string, action activityAction) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.RawQuery != "" || r.ContentLength > 0 {
+		if r.URL.RawQuery != "" || hasRequestBody(r) {
 			writeActivityActionError(w, errInvalidArgument)
 			return
-		}
-		if r.ContentLength < 0 {
-			var firstByte [1]byte
-			if _, err := io.ReadFull(r.Body, firstByte[:]); err != io.EOF {
-				writeActivityActionError(w, errInvalidArgument)
-				return
-			}
 		}
 		var id string
 		if param != "" {
@@ -106,6 +99,15 @@ func activityActionHandler(param string, action activityAction) http.HandlerFunc
 		}
 		writeAPIJSON(w, status, body)
 	}
+}
+
+func hasRequestBody(r *http.Request) bool {
+	if r.ContentLength >= 0 {
+		return r.ContentLength > 0
+	}
+	var firstByte [1]byte
+	_, err := io.ReadFull(r.Body, firstByte[:])
+	return err != io.EOF
 }
 
 func writeActivityActionError(w http.ResponseWriter, err error) {

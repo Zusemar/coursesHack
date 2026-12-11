@@ -1,7 +1,7 @@
 import * as api from './api/index.js';
 import {
   esc, time, longDate, shortDate, timeRange, dayLabel, weekdayShort, weekdayLong, month,
-  dayKey, todayKey, keyToIso, addDays, weekStart, minutesOfDay, dayNumber, rangeLabel, countLabel, plural,
+  dayKey, lastEventDay, todayKey, keyToIso, addDays, weekStart, minutesOfDay, dayNumber, rangeLabel, countLabel, plural,
 } from './format.js';
 import { icons } from './icons.js';
 import { art, checkMark } from './art.js';
@@ -15,7 +15,7 @@ const TABS = [
   { id: 'profile', href: '#/profile', label: 'Профиль', icon: 'user' },
 ];
 const mainRoute = api.isMock ? '#/' : '#/catalog';
-const tabs = api.isMock ? TABS : TABS.filter(tab => tab.id === 'catalog' || tab.id === 'profile');
+const tabs = api.isMock ? TABS : TABS.filter(tab => tab.id !== 'home');
 const KIND_LABEL = { course: 'Урок курса', hackathon: 'Хакатон', internship: 'Стажировка', meetup: 'Митап', club: 'Клуб' };
 const SCOPES = [
   { id: '', label: 'Все' },
@@ -428,9 +428,7 @@ async function renderActivity(id, token) {
     action = `<a class="btn mint" href="#/visit/${esc(activity.id)}">Присутствие отмечено ${icons.arrowRight(20)}</a>`;
   } else if (registration) {
     const status = registration.via === 'course' ? 'Вы на курсе' : 'Вы записаны';
-    action = api.isMock
-      ? `<a class="btn orange" href="#/my" data-tab data-action="show-in-calendar" data-day="${esc(s ? dayKey(s.startsAt) : todayKey())}">${status} · В расписании ${icons.arrowRight(20)}</a>`
-      : `<span class="status ok">${icons.check(14)}${status}</span>`;
+    action = `<a class="btn orange" href="#/my" data-tab data-action="show-in-calendar" data-day="${esc(s ? dayKey(s.startsAt) : todayKey())}">${status} · В расписании ${icons.arrowRight(20)}</a>`;
     if (registration.via !== 'course') {
       action += `<button class="link" type="button" data-action="cancel" data-id="${esc(activity.id)}">Отменить запись</button>`;
     }
@@ -560,14 +558,25 @@ let calToken = 0;
 async function updateCalendar() {
   const token = ++calToken;
   const { from, to } = calRange();
-  const data = await api.getCalendar({ from, to });
   const body = document.querySelector('#cal-body');
-  if (token !== calToken || !body) return;
+  if (!body) return;
 
   document.querySelector('#cal-range').textContent = rangeLabel(from, to);
   document.querySelectorAll('[data-action="cal-view"]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.view === ui.cal.view)));
   document.querySelector('[data-action="cal-public"]').setAttribute('aria-pressed', String(ui.cal.showPublic));
-  document.querySelector('#cal-next').innerHTML = nextCard(data.next);
+  const next = document.querySelector('#cal-next');
+  let data;
+  try {
+    data = await api.getCalendar({ from, to });
+  } catch (error) {
+    if (token === calToken && body.isConnected) {
+      next.innerHTML = '';
+      body.innerHTML = `<p class="empty" role="alert">${esc(error.message || 'Не удалось загрузить расписание.')}</p><button class="btn ghost" type="button" data-action="retry-calendar">Повторить</button>`;
+    }
+    return;
+  }
+  if (token !== calToken || !body.isConnected) return;
+  next.innerHTML = nextCard(data.next);
 
   const items = data.items.filter(item => item.mine || ui.cal.showPublic);
   const deadlines = data.deadlines.filter(item => item.mine || ui.cal.showPublic);
@@ -585,14 +594,14 @@ function nextCard(next) {
   if (!next) return '';
   const s = next.session;
   return `
-    ${s.previousRoom ? `<div class="notice">${icons.pin(22)}<span><strong>Изменилась аудитория</strong><small>${esc(`${place({ ...s, room: s.previousRoom }, { short: true })} → ${place(s, { short: true })}`)}</small></span></div>` : ''}
+    ${s.previousRoom ? `<div class="notice">${icons.pin(22)}<span><strong>Изменилась аудитория</strong><small>${esc(`ауд. ${s.previousRoom} → ${place(s, { short: true })}`)}</small></span></div>` : ''}
     <div class="next">
       <a class="next-body" href="#/activity/${esc(next.id)}">
         <span class="badge mint">Вы записаны</span>
         <strong>${esc(next.title)}</strong>
         <small>${join([dayLabel(s.startsAt), time(s.startsAt), place(s, { short: true })])}</small>
       </a>
-      <button class="btn orange qr" type="button" data-action="scan" data-id="${esc(next.id)}" aria-label="Сканировать QR на месте">${icons.qr(24)}<span>QR</span></button>
+      ${api.isMock ? `<button class="btn orange qr" type="button" data-action="scan" data-id="${esc(next.id)}" aria-label="Сканировать QR на месте">${icons.qr(24)}<span>QR</span></button>` : ''}
     </div>`;
 }
 
@@ -621,7 +630,7 @@ function layoutDay(events) {
   return placed;
 }
 
-const isAllDay = item => isMultiDay(item) || (new Date(item.endsAt) - new Date(item.startsAt)) >= 12 * 3.6e6;
+const isAllDay = item => dayKey(item.startsAt) !== lastEventDay(item.endsAt) || (new Date(item.endsAt) - new Date(item.startsAt)) >= 12 * 3.6e6;
 
 function evClass(item) {
   return ['ev', item.mine ? `mine ${item.color}` : 'public', item.status ?? '', item.external ? 'external' : ''].join(' ');
@@ -668,7 +677,7 @@ function grid(days, items, deadlines) {
     ...allDay.map(item => {
       const startIndex = days.indexOf(dayKey(item.startsAt));
       const a = startIndex === -1 ? 0 : startIndex;
-      const endIndex = days.indexOf(dayKey(item.endsAt));
+      const endIndex = days.indexOf(lastEventDay(item.endsAt));
       const b = endIndex === -1 ? days.length - 1 : endIndex;
       return evTag(item, `<span>${esc(item.title)}</span>`, `style="grid-column:${a + 1}/${b + 2}"`);
     }),
@@ -715,14 +724,14 @@ function grid(days, items, deadlines) {
 function agenda(days, items, deadlines) {
   const today = todayKey();
   const blocks = days.map(key => {
-    const dayItems = items.filter(item => dayKey(item.startsAt) <= key && dayKey(item.endsAt) >= key);
+    const dayItems = items.filter(item => dayKey(item.startsAt) <= key && lastEventDay(item.endsAt) >= key);
     const dayDeadlines = deadlines.filter(item => dayKey(item.date) === key);
     if (!dayItems.length && !dayDeadlines.length) return '';
     const rows = [
       ...dayDeadlines.map(item => `<a class="agenda-row deadline" href="${esc(item.href)}"><span class="agenda-time">до ${time(item.date)}</span><span><strong>${esc(item.title)}</strong><small>${item.kind === 'homework' ? 'Срок сдачи задания' : 'Дедлайн заявки'}</small></span></a>`),
       ...dayItems.map(item => {
         const timeLabel = isAllDay(item) ? 'весь день' : time(item.startsAt);
-        const statusText = { attended: 'Посещено', missed: 'Пропущено', registered: 'Вы записаны' }[item.status] ?? 'Афиша ITAM';
+        const statusText = { attended: 'Посещено', missed: 'Пропущено', registered: 'Вы записаны', planned: 'В планах' }[item.status] ?? 'Афиша ITAM';
         const inner = `<span class="agenda-time">${timeLabel}</span><span><strong>${esc(item.title)}</strong><small>${join([statusText, item.room ? place(item, { short: true }) : item.building])}</small></span>`;
         const cls = `agenda-row ${item.mine ? `mine ${item.color}` : 'public'} ${item.status ?? ''}`;
         return item.activityId ? `<a class="${cls}" href="#/activity/${esc(item.activityId)}">${inner}</a>` : `<span class="${cls}">${inner}</span>`;
@@ -1455,7 +1464,7 @@ function applyStartParam() {
 async function render() {
   const token = ++ui.token;
   const [section = '', id] = location.hash.replace(/^#\/?/, '').split('/');
-  if (!api.isMock && !['catalog', 'profile', 'activity', 'club', 'course'].includes(section)) {
+  if (!api.isMock && !['catalog', 'my', 'profile', 'activity', 'club', 'course'].includes(section)) {
     location.replace(mainRoute);
     return;
   }
@@ -1531,6 +1540,7 @@ root.addEventListener('click', event => {
   else if (action === 'cal-shift') shiftCalendar(Number(control.dataset.dir));
   else if (action === 'cal-today') { ui.cal.anchor = todayKey(); updateCalendar(); }
   else if (action === 'cal-public') { ui.cal.showPublic = !ui.cal.showPublic; updateCalendar(); }
+  else if (action === 'retry-calendar') updateCalendar();
   else if (action === 'history-item') toast(control.dataset.title);
   else if (action === 'heat-cell') toast(control.dataset.title);
   else if (action === 'stats-period') { ui.statsPeriod = control.dataset.period; render(); }

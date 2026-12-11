@@ -3,7 +3,7 @@
 
 import { mockData as data } from './mock-data.js';
 import { education as edu } from './mock-education.js';
-import { dayKey, addDays, weekStart, todayKey, diffDays, shortDate } from '../format.js';
+import { dayKey, lastEventDay, addDays, weekStart, todayKey, diffDays, shortDate } from '../format.js';
 
 const STORAGE_KEY = 'itam.courses.demo.v4';
 const LATENCY_MS = 150;
@@ -226,7 +226,7 @@ export function getSchedule() {
 // Ответ: { items: CalendarItem[], deadlines: Deadline[], next: Activity | null }
 export function getCalendar({ from, to }) {
   const state = load();
-  const inRange = (startIso, endIso) => dayKey(startIso) <= to && dayKey(endIso) >= from;
+  const inRange = (startIso, endIso) => dayKey(startIso) <= to && lastEventDay(endIso) >= from;
 
   const items = data.activities
     .filter(item => item.session && item.kind !== 'internship')

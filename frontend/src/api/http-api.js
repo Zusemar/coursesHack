@@ -44,6 +44,7 @@ export const cancelRegistration = id => request(`${activityPath(id)}/registratio
 export const enroll = id => request(enrollmentPath(id), { method: 'POST' });
 export const leaveCourse = id => request(enrollmentPath(id), { method: 'DELETE' });
 export const listMyCourses = () => request('/api/me/courses');
+export const getCalendar = ({ from, to }) => request(`/api/me/calendar?${new URLSearchParams({ from, to })}`);
 
 export async function addToPlans(id) {
   const { activityId } = await request(savedPath(id), { method: 'PUT' });

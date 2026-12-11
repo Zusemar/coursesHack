@@ -16,6 +16,7 @@ const healthTimeout = time.Second
 type catalogStore interface {
 	catalogReader
 	activityActions
+	calendarReader
 }
 
 func NewRouter(ping func(context.Context) error, catalog catalogStore, profiles profileStore, verifier auth.Verifier) http.Handler {
@@ -42,7 +43,9 @@ func NewRouter(ping func(context.Context) error, catalog catalogStore, profiles 
 
 	mountCatalog(router.With(authorize(verifier, false)), catalog)
 	mountProfile(router, verifier, profiles)
-	mountActivityActions(router.With(authorize(verifier, true)), catalog)
+	personal := router.With(authorize(verifier, true))
+	mountActivityActions(personal, catalog)
+	mountCalendar(personal, catalog)
 	return router
 }
 

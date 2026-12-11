@@ -43,7 +43,7 @@ go run .
 
 1. Задайте `TELEGRAM_BOT_TOKEN` в окружении backend или в локальном `.env` для Compose и примените миграции. По умолчанию `APP_ENV=production`. Пустой токен оставляет доступными гостевые запросы.
 2. Откройте frontend с параметром `?api=http`. Адаптер передаёт исходную `Telegram.WebApp.initData` в `Authorization: tma <initData>`. Для размещения используйте HTTPS и прокси `/api/…` на том же origin, что и frontend.
-3. Для гостевой проверки через локальный сервер frontend задайте `ITAM_API_UPSTREAM=http://127.0.0.1:8080` при запуске `npm start` из `frontend`. Этот режим открывает каталог, профиль и личные действия при валидном входе. Остальные экраны доступны в демонстрационном режиме. [Инструкция frontend](frontend/README.md#устройство)
+3. Для гостевой проверки через локальный сервер frontend задайте `ITAM_API_UPSTREAM=http://127.0.0.1:8080` при запуске `npm start` из `frontend`. Этот режим открывает каталог, профиль, расписание и личные действия при валидном входе. Остальные экраны доступны в демонстрационном режиме. [Инструкция frontend](frontend/README.md#устройство)
 
 ### Локальная проверка вне Telegram
 
@@ -73,6 +73,16 @@ curl -fsS -H "$auth_header" "$api_url/me/courses"
 
 Для отмены используйте `DELETE /api/activities/{activityId}/registrations/me`, `DELETE /api/activities/{activityId}/saved/me` и `DELETE /api/courses/{courseId}/enrollment` соответственно.
 
+### Персональный календарь
+
+`GET /api/me/calendar` использует тот же `Authorization`. Передайте обе даты в формате `YYYY-MM-DD`. Допустимый диапазон до 31 московского календарного дня включительно.
+
+```sh
+curl -fsS -H "$auth_header" "$api_url/me/calendar?from=2026-12-11&to=2026-12-17"
+```
+
+Ответ содержит занятия и мероприятия в `items`, сроки подачи заявок в `deadlines` и ближайшее подтверждённое занятие в `next`. У личных записей стоит `mine: true`. Для демонстрации откройте `/#/my`. Для личного расписания на данных сервера откройте `/?api=http#/my` в Telegram Mini App.
+
 ## Проверки
 
 ```sh
@@ -81,7 +91,8 @@ go test -count=1 ./...
 go test -race ./...
 go vet ./...
 CATALOG_TEST_DATABASE_URL="$DATABASE_URL" PROFILE_TEST_DATABASE_URL="$DATABASE_URL" \
-  REGISTRATION_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 ./...
+  REGISTRATION_TEST_DATABASE_URL="$DATABASE_URL" CALENDAR_TEST_DATABASE_URL="$DATABASE_URL" \
+  go test -count=1 ./...
 ```
 
 Укажите локальную тестовую базу в `DATABASE_URL`. У роли должно быть право создать схему. Интеграционные тесты применяют goose в отдельных схемах и удаляют их после выполнения.

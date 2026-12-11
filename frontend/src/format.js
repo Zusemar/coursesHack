@@ -27,6 +27,12 @@ const DAY = 24 * 60 * 60 * 1000;
 
 const msk = iso => new Date(new Date(iso).getTime() + MSK_OFFSET);
 export const dayKey = iso => msk(iso).toISOString().slice(0, 10);
+// Exclude exact midnight without rounding PostgreSQL fractions down to it.
+export const lastEventDay = endsAt => {
+  const end = Date.parse(endsAt);
+  const fraction = endsAt.match(/\.(\d+)/)?.[1] ?? '';
+  return dayKey(/[1-9]/.test(fraction) ? end : end - 1);
+};
 export const todayKey = () => dayKey(new Date().toISOString());
 export const keyToIso = key => `${key}T12:00:00+03:00`;
 export const addDays = (key, n) => new Date(Date.parse(`${key}T12:00:00Z`) + n * DAY).toISOString().slice(0, 10);
