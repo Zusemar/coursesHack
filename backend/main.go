@@ -11,9 +11,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/catalog"
 	"github.com/Zusemar/coursesHack/backend/internal/config"
 	"github.com/Zusemar/coursesHack/backend/internal/httpapi"
+	"github.com/Zusemar/coursesHack/backend/internal/profile"
 	"github.com/Zusemar/coursesHack/backend/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -63,9 +65,10 @@ func run(ctx context.Context, args []string) error {
 		return fmt.Errorf("connect to PostgreSQL: %w", err)
 	}
 
+	verifier := auth.NewVerifier(cfg.TelegramBotToken, cfg.DevAuthToken)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(pool.Ping, catalog.NewStore(pool)),
+		Handler:           httpapi.NewRouter(pool.Ping, catalog.NewStore(pool), profile.NewStore(pool), verifier),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

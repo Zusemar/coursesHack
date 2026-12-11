@@ -6,13 +6,14 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
 
 const healthTimeout = time.Second
 
-func NewRouter(ping func(context.Context) error, store catalogReader) http.Handler {
+func NewRouter(ping func(context.Context) error, catalog catalogReader, profiles profileStore, verifier auth.Verifier) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -34,6 +35,23 @@ func NewRouter(ping func(context.Context) error, store catalogReader) http.Handl
 		_ = json.NewEncoder(w).Encode(response)
 	})
 
-	mountCatalog(router, store)
+	mountCatalog(router.With(authorize(verifier, false)), catalog)
+	mountProfile(router, verifier, profiles)
 	return router
+}
+
+func writeAPIError(w http.ResponseWriter, status int, code, message string) {
+	writeAPIJSON(w, status, struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}{code, message})
+}
+
+func writeAPIJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
 }

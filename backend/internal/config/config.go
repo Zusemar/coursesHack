@@ -3,13 +3,16 @@ package config
 import (
 	"errors"
 	"os"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Config struct {
-	HTTPAddr string
-	Database *pgxpool.Config
+	HTTPAddr         string
+	Database         *pgxpool.Config
+	TelegramBotToken string
+	DevAuthToken     string
 }
 
 func Load() (Config, error) {
@@ -29,5 +32,20 @@ func Load() (Config, error) {
 		return Config{}, errors.New("invalid PostgreSQL connection configuration")
 	}
 
-	return Config{HTTPAddr: addr, Database: database}, nil
+	env := os.Getenv("APP_ENV")
+	switch env {
+	case "", "production", "development":
+	default:
+		return Config{}, errors.New("APP_ENV must be production or development")
+	}
+	devToken := os.Getenv("DEV_AUTH_TOKEN")
+	if devToken != "" && (env != "development" || len(devToken) < 32 || strings.ContainsAny(devToken, " \t\r\n")) {
+		return Config{}, errors.New("DEV_AUTH_TOKEN requires APP_ENV=development and at least 32 non-whitespace characters")
+	}
+	return Config{
+		HTTPAddr:         addr,
+		Database:         database,
+		TelegramBotToken: os.Getenv("TELEGRAM_BOT_TOKEN"),
+		DevAuthToken:     devToken,
+	}, nil
 }

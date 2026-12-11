@@ -39,16 +39,35 @@ go run .
 - `DATABASE_URL` задаёт строку подключения PostgreSQL. При пустом `DATABASE_URL` укажите `PGDATABASE` и параметры pgx `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE`. Go-процесс читает переменные окружения. Файл `.env` загружает Docker Compose.
 - SQL-миграции лежат в `backend/migrations/` и встраиваются при сборке. Добавляйте файлы вида `00002_description.sql` с секциями `-- +goose Up` и `-- +goose Down`. Команда `go run . migrate` применяет новые версии. В Compose они применяются при очередном `docker compose up --build --wait`.
 
+## Подключение Telegram на frontend
+
+1. Задайте `TELEGRAM_BOT_TOKEN` в окружении backend или в локальном `.env` для Compose и примените миграции. По умолчанию `APP_ENV=production`. Пустой токен оставляет доступными гостевые запросы.
+2. В HTTP-адаптере возьмите исходную строку `globalThis.Telegram?.WebApp?.initData`. Если она есть, отправляйте `Authorization: tma <initData>` при вызове `GET /api/me` и при последующих персональных запросах. Используйте HTTPS и относительные пути `/api/…` через прокси на том же origin, что и frontend.
+3. Подключите `getMe()` к `GET /api/me`, `listInterestOptions()` к `GET /api/interest-options`, `setInterests(list)` к `PUT /api/me/interests` с заголовком `Content-Type: application/json` и телом `JSON.stringify({ interests: list })`. При `401 AUTH_EXPIRED` предложите пользователю переоткрыть Mini App. Гость может запросить каталог и справочник без заголовка `Authorization`. При переключении адаптера учитывайте, что экран профиля также запрашивает статистику, курсы, перезачёты и заявки менторам. Эти вызовы пока обслуживает мок.
+
+### Локальная проверка вне Telegram
+
+Используйте отдельную локальную БД, адрес `127.0.0.1:8080` и случайный секрет. Для запуска Go на хосте задайте переменные до запуска сервера. Для Compose задайте те же значения в локальном `.env` и пересоздайте сервис API.
+
+```sh
+export APP_ENV=development
+export DEV_AUTH_TOKEN="$(openssl rand -hex 32)"
+curl -fsS -H "Authorization: dev $DEV_AUTH_TOKEN" http://127.0.0.1:8080/api/me
+```
+
+`dev` открывает один фиксированный локальный профиль. В production сервер отклоняет этот способ входа, а при заданном `DEV_AUTH_TOKEN` завершает запуск с ошибкой конфигурации.
+
 ## Проверки
 
 ```sh
 cd backend
 go test ./...
+go test -race ./...
 go vet ./...
-CATALOG_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 -run TestPostgresCatalog ./internal/catalog
+CATALOG_TEST_DATABASE_URL="$DATABASE_URL" PROFILE_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 ./...
 ```
 
-Укажите локальную тестовую базу в `DATABASE_URL`. У роли должно быть право создать схему. Тест применяет goose в отдельной схеме и удаляет её после выполнения.
+Укажите локальную тестовую базу в `DATABASE_URL`. У роли должно быть право создать схему. Интеграционные тесты применяют goose в отдельных схемах и удаляют их после выполнения.
 
 ```sh
 curl -fsS -G --data-urlencode 'q=дизайн' --data-urlencode 'scope=misis' http://127.0.0.1:8080/api/catalog
@@ -65,6 +84,7 @@ curl -fsS 'http://127.0.0.1:8080/api/activities/design-practice/similar?limit=3'
 - [Предлагаемая схема PostgreSQL](docs/DATABASE.md)
 - [Актуальный аудит frontend и план синхронизации API](docs/plans/api-sync.md)
 - [Первоначальный аудит frontend и план интеграции](docs/plans/frontend-integration.md)
+- [План Auth & Profile](docs/plans/auth-profile.md)
 - [План Catalog](docs/plans/catalog.md)
 - [План Backend Foundation](docs/plans/foundation.md)
 - [Контекст проекта и решения команды](docs/PROJECT_CONTEXT.md)

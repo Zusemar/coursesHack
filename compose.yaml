@@ -1,7 +1,7 @@
 x-app: &app
   image: ${COMPOSE_PROJECT_NAME:-itam}-api:local
   build: ./backend
-  environment:
+  environment: &db-env
     PGHOST: db
     PGPORT: "5432"
     PGUSER: ${POSTGRES_USER:-itam}
@@ -35,6 +35,11 @@ services:
 
   api:
     <<: *app
+    environment:
+      <<: *db-env
+      APP_ENV: ${APP_ENV:-production}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      DEV_AUTH_TOKEN: ${DEV_AUTH_TOKEN:-}
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
     depends_on:

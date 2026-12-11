@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/Zusemar/coursesHack/backend/internal/auth"
 )
 
 func TestHealth(t *testing.T) {
@@ -26,7 +28,7 @@ func TestHealth(t *testing.T) {
 					t.Fatal("expected a bounded PostgreSQL ping")
 				}
 				return tc.pingErr
-			}, nil)
+			}, nil, nil, auth.Verifier{})
 			res := httptest.NewRecorder()
 			router.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/health", nil))
 
@@ -47,7 +49,7 @@ func TestRouterRejectsUnsupportedRequests(t *testing.T) {
 	router := NewRouter(func(context.Context) error {
 		t.Fatal("unexpected database ping")
 		return nil
-	}, nil)
+	}, nil, nil, auth.Verifier{})
 	for _, tc := range []struct {
 		method, path string
 		wantStatus   int

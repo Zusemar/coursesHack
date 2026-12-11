@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/catalog"
 )
 
@@ -89,7 +90,7 @@ func TestCatalogHTTP(t *testing.T) {
 			}
 			return []catalog.Activity{}, nil
 		},
-	})
+	}, nil, auth.Verifier{})
 
 	assertJSON := func(path string, want map[string]any) {
 		t.Helper()
@@ -147,7 +148,7 @@ func TestCatalogHTTPErrors(t *testing.T) {
 		course:  func(string) (catalog.CourseDetail, error) { return catalog.CourseDetail{}, catalog.ErrNotFound },
 		club:    func(string) (catalog.ClubDetail, error) { return catalog.ClubDetail{}, catalog.ErrNotFound },
 		similar: func(string, int) ([]catalog.Activity, error) { return nil, catalog.ErrNotFound },
-	})
+	}, nil, auth.Verifier{})
 	for _, tc := range []struct {
 		path, header string
 		status       int

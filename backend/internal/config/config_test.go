@@ -58,3 +58,33 @@ func TestLoad(t *testing.T) {
 		}
 	})
 }
+
+func TestDevAuthConfiguration(t *testing.T) {
+	const devToken = "local-test-only-0123456789abcdef"
+	for _, tc := range []struct {
+		name, appEnv, token string
+		wantError           bool
+	}{
+		{"off by default", "", "", false},
+		{"requires explicit development", "", devToken, true},
+		{"production rejects dev token", "production", devToken, true},
+		{"development with explicit token", "development", devToken, false},
+		{"development can run without dev token", "development", "", false},
+		{"reject short token", "development", "short", true},
+		{"reject malformed environment", "prd", devToken, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", "postgres://itam@localhost/itam")
+			t.Setenv("APP_ENV", tc.appEnv)
+			t.Setenv("DEV_AUTH_TOKEN", tc.token)
+			got, err := Load()
+			if tc.wantError {
+				if err == nil || strings.Contains(err.Error(), tc.token) {
+					t.Fatal("expected configuration error without the dev token")
+				}
+			} else if err != nil || got.DevAuthToken != tc.token {
+				t.Fatal("unexpected development authorization configuration")
+			}
+		})
+	}
+}

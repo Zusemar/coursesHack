@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -91,13 +90,9 @@ func resourceID(r *http.Request, name string) (string, error) {
 
 func catalogHandler(read readCatalog) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if len(r.Header.Values("Authorization")) > 0 {
-			writeCatalogError(w, http.StatusUnauthorized, "AUTH_INVALID", "Доступен только гостевой просмотр")
-			return
-		}
 		query, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
-			writeCatalogError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Некорректный параметр запроса")
+			writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Некорректный параметр запроса")
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -105,31 +100,17 @@ func catalogHandler(read readCatalog) http.HandlerFunc {
 		result, err := read(ctx, r, query)
 		switch {
 		case err == nil:
-			writeCatalogJSON(w, http.StatusOK, result)
+			writeAPIJSON(w, http.StatusOK, result)
 		case errors.Is(err, errInvalidArgument):
-			writeCatalogError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Некорректный параметр запроса")
+			writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Некорректный параметр запроса")
 		case errors.Is(err, catalog.ErrNotFound):
-			writeCatalogError(w, http.StatusNotFound, "NOT_FOUND", "Карточка не найдена")
+			writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "Карточка не найдена")
 		case errors.Is(err, catalog.ErrUnavailable):
 			log.Printf("catalog: %v", err)
-			writeCatalogError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "Каталог временно недоступен")
+			writeAPIError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "Каталог временно недоступен")
 		default:
 			log.Printf("catalog: %v", err)
-			writeCatalogError(w, http.StatusInternalServerError, "INTERNAL", "Не удалось загрузить каталог")
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL", "Не удалось загрузить каталог")
 		}
 	}
-}
-
-func writeCatalogError(w http.ResponseWriter, status int, code, message string) {
-	writeCatalogJSON(w, status, struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	}{code, message})
-}
-
-func writeCatalogJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }

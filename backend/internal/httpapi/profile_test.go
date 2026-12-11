@@ -1,0 +1,292 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zusemar/coursesHack/backend/internal/auth"
+	"github.com/Zusemar/coursesHack/backend/internal/catalog"
+	"github.com/Zusemar/coursesHack/backend/internal/profile"
+	"github.com/Zusemar/coursesHack/backend/migrations"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const testBotToken = "fake-test-bot-token"
+
+func signedIdentity(user auth.Identity, at time.Time) string {
+	rawUser, _ := json.Marshal(user)
+	fields := url.Values{"auth_date": {strconv.FormatInt(at.Unix(), 10)}, "user": {string(rawUser)}}
+	key := hmac.New(sha256.New, []byte("WebAppData"))
+	key.Write([]byte(testBotToken))
+	hash := hmac.New(sha256.New, key.Sum(nil))
+	hash.Write([]byte("auth_date=" + fields.Get("auth_date") + "\nuser=" + fields.Get("user")))
+	fields.Set("hash", hex.EncodeToString(hash.Sum(nil)))
+	return "tma " + fields.Encode()
+}
+
+func profileRequest(router http.Handler, method, path, contentType, body string, headers ...string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	for _, header := range headers {
+		req.Header.Add("Authorization", header)
+	}
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	return res
+}
+
+func requireAPIError(t *testing.T, res *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	var body struct{ Code string }
+	if res.Code != status || json.Unmarshal(res.Body.Bytes(), &body) != nil || body.Code != code {
+		t.Fatalf("got %d %s, want %d %s", res.Code, res.Body.String(), status, code)
+	}
+}
+
+func TestAuthorizationMiddleware(t *testing.T) {
+	now := time.Now()
+	user := auth.Identity{ID: 309, FirstName: "Имя"}
+	valid := signedIdentity(user, now)
+	expired := signedIdentity(user, now.Add(-25*time.Hour))
+	devToken := strings.Repeat("c", 32)
+	for _, tc := range []struct {
+		name       string
+		required   bool
+		headers    []string
+		wantStatus int
+		wantCode   string
+		wantID     int64
+	}{
+		{"anonymous optional", false, nil, 204, "", 0},
+		{"anonymous protected", true, nil, 401, "AUTH_REQUIRED", 0},
+		{"valid protected", true, []string{valid}, 204, "", 309},
+		{"valid optional", false, []string{valid}, 204, "", 309},
+		{"expired optional", false, []string{expired}, 401, "AUTH_EXPIRED", 0},
+		{"expired protected", true, []string{expired}, 401, "AUTH_EXPIRED", 0},
+		{"invalid", false, []string{"tma user_id=309"}, 401, "AUTH_INVALID", 0},
+		{"empty header", false, []string{""}, 401, "AUTH_INVALID", 0},
+		{"duplicate header", true, []string{valid, valid}, 401, "AUTH_INVALID", 0},
+		{"dev token", true, []string{"dev " + devToken}, 204, "", 1 << 52},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				called = true
+				got, found := r.Context().Value(identityKey{}).(auth.Identity)
+				if got.ID != tc.wantID || found != (tc.wantID != 0) {
+					t.Fatalf("unexpected identity %+v, present %t", got, found)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+			router := authorize(auth.NewVerifier(testBotToken, devToken), tc.required)(handler)
+			res := profileRequest(router, "GET", "/api/me?user_id=888", "", "", tc.headers...)
+			if tc.wantCode != "" {
+				requireAPIError(t, res, tc.wantStatus, tc.wantCode)
+			}
+			if res.Code != tc.wantStatus || called != (tc.wantStatus == 204) {
+				t.Fatalf("status = %d, next handler called = %t", res.Code, called)
+			}
+			if (len(tc.headers) != 0 || tc.required) && res.Header().Get("Cache-Control") != "private, no-store" {
+				t.Fatal("missing private response cache policy")
+			}
+		})
+	}
+}
+
+func TestProfileRequestValidation(t *testing.T) {
+	router := NewRouter(nil, nil, nil, auth.NewVerifier(testBotToken, ""))
+	header := signedIdentity(auth.Identity{ID: 309, FirstName: "Имя"}, time.Now())
+	for _, tc := range []struct {
+		name, contentType, body string
+		status                  int
+		code                    string
+	}{
+		{"unsupported type", "text/plain", `{"interests":[]}`, 415, "UNSUPPORTED_MEDIA_TYPE"},
+		{"missing type", "", `{"interests":[]}`, 415, "UNSUPPORTED_MEDIA_TYPE"},
+		{"malformed media type", "application/json; =", `{"interests":[]}`, 415, "UNSUPPORTED_MEDIA_TYPE"},
+		{"malformed JSON", "application/json", `{"interests":[}`, 400, "INVALID_ARGUMENT"},
+		{"missing interests", "application/json", `{}`, 400, "INVALID_ARGUMENT"},
+		{"null interests", "application/json", `{"interests":null}`, 400, "INVALID_ARGUMENT"},
+		{"null item", "application/json", `{"interests":[null]}`, 400, "INVALID_ARGUMENT"},
+		{"null byte", "application/json", `{"interests":["x\u0000"]}`, 400, "INVALID_ARGUMENT"},
+		{"non-string item", "application/json", `{"interests":[9]}`, 400, "INVALID_ARGUMENT"},
+		{"client ID", "application/json", `{"interests":[],"userId":"99"}`, 400, "INVALID_ARGUMENT"},
+		{"trailing JSON", "application/json", `{"interests":[]}{}`, 400, "INVALID_ARGUMENT"},
+		{"too many values", "application/json", `{"interests":[` + strings.Repeat(`"Go",`, 20) + `"Go"]}`, 400, "INVALID_ARGUMENT"},
+		{"oversized JSON", "application/json", `{"interests":[]}` + strings.Repeat(" ", 8192), 400, "INVALID_ARGUMENT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := profileRequest(router, "PUT", "/api/me/interests", tc.contentType, tc.body, header)
+			requireAPIError(t, res, tc.status, tc.code)
+		})
+	}
+	requireAPIError(t, profileRequest(router, "PUT", "/api/me/interests", "", ""), 401, "AUTH_REQUIRED")
+}
+
+func TestPostgresProfile(t *testing.T) {
+	dsn := os.Getenv("PROFILE_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set PROFILE_TEST_DATABASE_URL to run PostgreSQL integration tests")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal("invalid PROFILE_TEST_DATABASE_URL")
+	}
+	admin, err := pgx.ConnectConfig(ctx, cfg.ConnConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close(context.Background())
+
+	schema := pgx.Identifier{"profile_test_" + strconv.FormatInt(time.Now().UnixNano(), 10)}.Sanitize()
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := admin.Exec(cleanup, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
+			t.Error(err)
+		}
+	}()
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	if err := migrations.Up(ctx, cfg.ConnConfig); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	devToken := strings.Repeat("b", 32)
+	router := NewRouter(pool.Ping, catalog.NewStore(pool), profile.NewStore(pool), auth.NewVerifier(testBotToken, devToken))
+	now := time.Now().Add(-time.Minute)
+	user := auth.Identity{ID: 4294967300, FirstName: "Тест", LastName: "Первый"}
+	oldLogin := signedIdentity(user, now)
+	otherLogin := signedIdentity(auth.Identity{ID: 4294967301, FirstName: "Другой"}, now)
+	getMe := func(header string) profile.User {
+		t.Helper()
+		res := profileRequest(router, "GET", "/api/me?user_id=4294967301", "", "", header)
+		var got profile.User
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &got) != nil || got.Interests == nil {
+			t.Fatalf("GET me: %d %s", res.Code, res.Body.String())
+		}
+		if res.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatal("profile response must be private")
+		}
+		return got
+	}
+	put := func(header, body string) *httptest.ResponseRecorder {
+		return profileRequest(router, "PUT", "/api/me/interests", "application/json; charset=utf-8", body, header)
+	}
+	checkLabels := func(res *httptest.ResponseRecorder, want []string) {
+		t.Helper()
+		var got []string
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &got) != nil || got == nil || !slices.Equal(got, want) {
+			t.Fatalf("got %d %s, want %q", res.Code, res.Body.String(), want)
+		}
+	}
+
+	requireAPIError(t, profileRequest(router, "GET", "/api/me?user_id=4294967300", "", ""), 401, "AUTH_REQUIRED")
+	options := []string{"Дизайн", "Figma", "Backend", "Go", "ML", "Геймдев", "Фронтенд", "Хакатоны", "Карьера", "Аналитика"}
+	checkLabels(profileRequest(router, "GET", "/api/interest-options", "", ""), options)
+	checkLabels(profileRequest(router, "GET", "/api/interest-options", "", "", oldLogin), options)
+	requireAPIError(t, profileRequest(router, "GET", "/api/interest-options", "", "", "tma bad"), 401, "AUTH_INVALID")
+	if res := profileRequest(router, "GET", "/api/catalog", "", "", oldLogin); res.Code != 200 {
+		t.Fatalf("authenticated catalog: %d %s", res.Code, res.Body.String())
+	}
+
+	var count int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("public routes must not create users: count=%d err=%v", count, err)
+	}
+	got := getMe(oldLogin)
+	if got.ID != "4294967300" || got.FirstName != "Тест" || got.LastName != "Первый" || got.Role != "Участник ITAM" || len(got.Interests) != 0 {
+		t.Fatalf("unexpected initial profile %+v", got)
+	}
+
+	// A first authorized write can also create the profile.
+	checkLabels(put(otherLogin, `{"interests":["ML"]}`), []string{"ML"})
+	checkLabels(put(oldLogin, `{"interests":["Go","Дизайн","Go"]}`), []string{"Дизайн", "Go"})
+	requireAPIError(t, put(oldLogin, `{"interests":["Figma","Неизвестный"]}`), 400, "INVALID_ARGUMENT")
+
+	user.FirstName, user.LastName = "Новое имя", ""
+	newLogin := signedIdentity(user, now.Add(time.Second))
+	for _, header := range []string{newLogin, oldLogin} {
+		got = getMe(header)
+		if got.FirstName != user.FirstName || got.LastName != "" || !slices.Equal(got.Interests, []string{"Дизайн", "Go"}) {
+			t.Fatalf("updated user lost names or preferences: %+v", got)
+		}
+	}
+	if other := getMe(otherLogin); other.ID != "4294967301" || !slices.Equal(other.Interests, []string{"ML"}) {
+		t.Fatalf("preferences crossed accounts: %+v", other)
+	}
+
+	updates := []string{`{"interests":["Figma","Backend"]}`, `{"interests":["Go","Карьера"]}`}
+	done := make(chan *httptest.ResponseRecorder, len(updates))
+	for _, update := range updates {
+		go func() { done <- put(newLogin, update) }()
+	}
+	for range updates {
+		if res := <-done; res.Code != 200 {
+			t.Fatalf("concurrent update: %d %s", res.Code, res.Body.String())
+		}
+	}
+	got = getMe(newLogin)
+	if !slices.Equal(got.Interests, []string{"Figma", "Backend"}) && !slices.Equal(got.Interests, []string{"Go", "Карьера"}) {
+		t.Fatalf("concurrent updates mixed sets: %+v", got)
+	}
+	checkLabels(put(newLogin, `{"interests":[]}`), []string{})
+	if got = getMe(newLogin); len(got.Interests) != 0 {
+		t.Fatalf("selection was not cleared: %+v", got)
+	}
+
+	dev := getMe("dev " + devToken)
+	if dev.ID != "4503599627370496" || len(dev.Interests) != 0 {
+		t.Fatalf("unexpected dev profile %+v", dev)
+	}
+	production := NewRouter(nil, nil, profile.NewStore(pool), auth.NewVerifier(testBotToken, ""))
+	requireAPIError(t, profileRequest(production, "GET", "/api/me", "", "", "dev "+devToken), 401, "AUTH_INVALID")
+
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 3 {
+		t.Fatalf("expected two Telegram profiles and one local profile: count=%d err=%v", count, err)
+	}
+}
+
+func TestProfileDatabaseErrors(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{context.DeadlineExceeded, 503, "UNAVAILABLE"},
+		{errors.New("internal details"), 500, "INTERNAL"},
+	} {
+		res := httptest.NewRecorder()
+		writeProfileResult(res, nil, tc.err)
+		requireAPIError(t, res, tc.status, tc.code)
+		if strings.Contains(res.Body.String(), tc.err.Error()) {
+			t.Fatal("internal error details leaked")
+		}
+	}
+}
