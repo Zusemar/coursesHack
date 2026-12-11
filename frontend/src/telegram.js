@@ -32,6 +32,7 @@ export function setBackButton(visible, onBack) {
 }
 
 export function haptic(type = 'success') {
+  if (!supports('6.1')) return;
   try {
     if (type === 'light') tg?.HapticFeedback?.impactOccurred('light');
     else tg?.HapticFeedback?.notificationOccurred(type);
@@ -58,4 +59,9 @@ export function scanQr(text) {
     });
     tg.onEvent?.('scanQrPopupClosed', () => resolve(null));
   });
+}
+
+// Параметр запуска мини-аппа (t.me/<bot>/app?startapp=...). Вне Telegram — ?startapp= в адресе страницы.
+export function startParam() {
+  return tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get('startapp') || '';
 }

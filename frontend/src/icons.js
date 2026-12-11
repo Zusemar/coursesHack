@@ -22,6 +22,7 @@ export const icons = {
   more: s => svg('<circle cx="5.5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor"/>', s),
   sparkle: s => svg('<path d="M12 3.5 13.8 10 20.5 12l-6.7 2L12 20.5 10.2 14 3.5 12l6.7-2z"/>', s),
   users: s => svg('<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.7 5.5-4.7s4.9 1.7 5.5 4.7"/><path d="M15.5 5.9a3.2 3.2 0 0 1 0 6.2M17 14.6c1.9.5 3.1 2 3.5 4.4"/>', s),
+  bookmark: s => svg('<path d="M7 4h10v17l-5-4-5 4z"/>', s),
   flag: s => svg('<path d="M6 21V4M6 4h11l-2 4 2 4H6"/>', s),
   clock: s => svg('<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>', s),
   check: s => svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>', s),
