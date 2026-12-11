@@ -17,6 +17,16 @@ type Viewer struct {
 	Saved        bool      `json:"saved"`
 }
 
+type Origin struct {
+	Scope string `json:"scope"`
+	Name  string `json:"name"`
+}
+
+type CourseRef struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
 type Activity struct {
 	ID                string     `json:"id"`
 	Type              string     `json:"type"`
@@ -33,10 +43,14 @@ type Activity struct {
 	Art               string     `json:"art"`
 	Color             string     `json:"color"`
 	Organizer         string     `json:"organizer"`
+	Origin            Origin     `json:"origin"`
 	External          bool       `json:"external"`
 	ExternalURL       *string    `json:"externalUrl"`
 	SourceName        *string    `json:"sourceName"`
 	ClubID            *string    `json:"clubId"`
+	CourseID          *string    `json:"courseId"`
+	LessonNumber      *int       `json:"lessonNumber"`
+	Course            *CourseRef `json:"course"`
 	Deadline          *time.Time `json:"deadline"`
 	TeamSize          *string    `json:"teamSize"`
 	Format            *string    `json:"format"`
@@ -78,6 +92,24 @@ type Club struct {
 type ClubDetail struct {
 	Club
 	NextEvent *Activity `json:"nextEvent"`
+}
+
+type CourseDetail struct {
+	CourseRef
+	About          string     `json:"about"`
+	Art            string     `json:"art"`
+	Color          string     `json:"color"`
+	Topic          *string    `json:"topic"`
+	Level          *string    `json:"level"`
+	Format         *string    `json:"format"`
+	Semester       *string    `json:"semester"`
+	PlatformURL    *string    `json:"platformUrl"`
+	Tags           []string   `json:"tags"`
+	IsDemo         bool       `json:"isDemo"`
+	EnrollmentOpen bool       `json:"enrollmentOpen"`
+	Enrolled       bool       `json:"enrolled"`
+	NextLesson     *Activity  `json:"nextLesson"`
+	Lessons        []Activity `json:"lessons"`
 }
 
 type Category struct {

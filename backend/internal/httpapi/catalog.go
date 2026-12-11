@@ -17,8 +17,9 @@ import (
 )
 
 type catalogReader interface {
-	List(context.Context, string, string) (catalog.Listing, error)
+	List(context.Context, string, string, string) (catalog.Listing, error)
 	Activity(context.Context, string) (catalog.ActivityDetail, error)
+	Course(context.Context, string) (catalog.CourseDetail, error)
 	Club(context.Context, string) (catalog.ClubDetail, error)
 	Similar(context.Context, string, int) ([]catalog.Activity, error)
 }
@@ -34,12 +35,20 @@ var errInvalidArgument = errors.New("invalid catalog argument")
 
 func mountCatalog(router chi.Router, store catalogReader) {
 	router.Get("/api/catalog", catalogHandler(func(ctx context.Context, r *http.Request, query url.Values) (any, error) {
-		q, category := query.Get("q"), query.Get("category")
-		if len(query["q"]) > 1 || len(query["category"]) > 1 ||
+		q, category, scope := query.Get("q"), query.Get("category"), query.Get("scope")
+		if len(query["q"]) > 1 || len(query["category"]) > 1 || len(query["scope"]) > 1 ||
+			(scope != "" && scope != "misis" && scope != "external") ||
 			!utf8.ValidString(q) || utf8.RuneCountInString(q) > 120 || !catalog.ValidCategory(category) {
 			return nil, errInvalidArgument
 		}
-		return store.List(ctx, q, category)
+		return store.List(ctx, q, category, scope)
+	}))
+	router.Get("/api/courses/{courseId}", catalogHandler(func(ctx context.Context, r *http.Request, _ url.Values) (any, error) {
+		id, err := resourceID(r, "courseId")
+		if err != nil {
+			return nil, err
+		}
+		return store.Course(ctx, id)
 	}))
 	router.Get("/api/activities/{activityId}", catalogHandler(func(ctx context.Context, r *http.Request, _ url.Values) (any, error) {
 		id, err := resourceID(r, "activityId")

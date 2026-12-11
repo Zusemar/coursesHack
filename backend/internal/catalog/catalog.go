@@ -20,7 +20,7 @@ func ValidCategory(id string) bool {
 	return id == "" || slices.ContainsFunc(categories, func(c Category) bool { return c.ID == id })
 }
 
-func (s *Store) List(ctx context.Context, query, category string) (Listing, error) {
+func (s *Store) List(ctx context.Context, query, category, scope string) (Listing, error) {
 	now := time.Now()
 	tx, err := s.snapshot(ctx)
 	if err != nil {
@@ -28,7 +28,7 @@ func (s *Store) List(ctx context.Context, query, category string) (Listing, erro
 	}
 	defer tx.Rollback(ctx)
 
-	activities, err := readActivities(ctx, tx, now, "", "")
+	activities, err := readActivities(ctx, tx, now, "", "", "")
 	if err != nil {
 		return Listing{}, err
 	}
@@ -45,7 +45,7 @@ func (s *Store) List(ctx context.Context, query, category string) (Listing, erro
 	}
 	byKind := make(map[string][]Activity)
 	for _, record := range activities {
-		if !record.visibleInList(now) {
+		if !record.visibleInList(now) || (scope != "" && scope != record.Origin.Scope) {
 			continue
 		}
 		a := record.Activity
@@ -63,7 +63,7 @@ func (s *Store) List(ctx context.Context, query, category string) (Listing, erro
 	}
 	matchingClubs := make([]Club, 0, len(clubs))
 	for _, club := range clubs {
-		if matches(words, club.Title, club.Eyebrow, club.About, club.Summary, value(club.Topic),
+		if scope != "external" && matches(words, club.Title, club.Eyebrow, club.About, club.Summary, value(club.Topic),
 			"club Клубы", strings.Join(club.Tags, " ")) {
 			matchingClubs = append(matchingClubs, club)
 		}
@@ -86,7 +86,7 @@ func (s *Store) List(ctx context.Context, query, category string) (Listing, erro
 }
 
 func (s *Store) Activity(ctx context.Context, id string) (ActivityDetail, error) {
-	records, err := readActivities(ctx, s.db, time.Now(), id, "")
+	records, err := readActivities(ctx, s.db, time.Now(), id, "", "")
 	if err != nil {
 		return ActivityDetail{}, err
 	}
@@ -112,7 +112,7 @@ func (s *Store) Club(ctx context.Context, id string) (ClubDetail, error) {
 		return ClubDetail{}, ErrNotFound
 	}
 
-	records, err := readActivities(ctx, tx, now, "", id)
+	records, err := readActivities(ctx, tx, now, "", id, "")
 	if err != nil {
 		return ClubDetail{}, err
 	}
@@ -135,14 +135,14 @@ func (s *Store) Similar(ctx context.Context, id string, limit int) ([]Activity, 
 	}
 	defer tx.Rollback(ctx)
 
-	base, err := readActivities(ctx, tx, now, id, "")
+	base, err := readActivities(ctx, tx, now, id, "", "")
 	if err != nil {
 		return nil, err
 	}
 	if len(base) == 0 {
 		return nil, ErrNotFound
 	}
-	records, err := readActivities(ctx, tx, now, "", "")
+	records, err := readActivities(ctx, tx, now, "", "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -188,8 +188,10 @@ func (r *activityRecord) prepare(now time.Time) {
 	if r.Kind == "course" {
 		r.Type = "course"
 	}
+	r.Origin = Origin{Scope: "misis", Name: r.Organizer}
 	r.RegistrationState = "disabled"
 	if r.External {
+		r.Origin.Scope = "external"
 		r.RegistrationState = "external"
 	}
 	if r.Deadline != nil {

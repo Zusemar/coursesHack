@@ -16,18 +16,23 @@ import (
 )
 
 type catalogStub struct {
-	list     func(string, string) (catalog.Listing, error)
+	list     func(string, string, string) (catalog.Listing, error)
 	activity func(string) (catalog.ActivityDetail, error)
+	course   func(string) (catalog.CourseDetail, error)
 	club     func(string) (catalog.ClubDetail, error)
 	similar  func(string, int) ([]catalog.Activity, error)
 }
 
-func (s catalogStub) List(_ context.Context, q, category string) (catalog.Listing, error) {
-	return s.list(q, category)
+func (s catalogStub) List(_ context.Context, q, category, scope string) (catalog.Listing, error) {
+	return s.list(q, category, scope)
 }
 
 func (s catalogStub) Activity(_ context.Context, id string) (catalog.ActivityDetail, error) {
 	return s.activity(id)
+}
+
+func (s catalogStub) Course(_ context.Context, id string) (catalog.CourseDetail, error) {
+	return s.course(id)
 }
 
 func (s catalogStub) Club(_ context.Context, id string) (catalog.ClubDetail, error) {
@@ -42,9 +47,9 @@ func TestCatalogHTTP(t *testing.T) {
 	search := "ВЁРСТКА Figma"
 	start := time.Date(2026, 12, 12, 16, 0, 0, 0, time.UTC)
 	router := NewRouter(nil, catalogStub{
-		list: func(q, category string) (catalog.Listing, error) {
-			if q != search || category != "course" {
-				t.Fatalf("unexpected filters %q, %q", q, category)
+		list: func(q, category, scope string) (catalog.Listing, error) {
+			if q != search || category != "course" || scope != "misis" {
+				t.Fatalf("unexpected filters %q, %q, %q", q, category, scope)
 			}
 			return catalog.Listing{
 				Categories: []catalog.Category{{ID: "course", Title: "Курсы", Short: "Курсы"}},
@@ -63,6 +68,9 @@ func TestCatalogHTTP(t *testing.T) {
 				},
 				Sessions: []catalog.Session{},
 			}, nil
+		},
+		course: func(id string) (catalog.CourseDetail, error) {
+			return catalog.CourseDetail{CourseRef: catalog.CourseRef{ID: id}, Lessons: []catalog.Activity{}}, nil
 		},
 		club: func(id string) (catalog.ClubDetail, error) {
 			if id != "test-club" {
@@ -102,7 +110,7 @@ func TestCatalogHTTP(t *testing.T) {
 		}
 	}
 
-	assertJSON("/api/catalog?category=course&q="+url.QueryEscape(search), map[string]any{
+	assertJSON("/api/catalog?category=course&scope=misis&q="+url.QueryEscape(search), map[string]any{
 		"sections": []any{}, "teamFinder": nil, "counts": map[string]any{"course": float64(0)},
 	})
 	assertJSON("/api/activities/course?user_id=123", map[string]any{
@@ -110,6 +118,10 @@ func TestCatalogHTTP(t *testing.T) {
 		"externalUrl": nil, "sourceName": nil, "clubId": nil, "teamFinder": nil, "seatsLeft": nil,
 		"registrationState": "disabled", "isDemo": true, "deadline": "2026-12-12T16:00:00Z",
 		"viewer": map[string]any{"registration": nil, "saved": false},
+	})
+	assertJSON("/api/courses/demo-course", map[string]any{
+		"id": "demo-course", "lessons": []any{}, "nextLesson": nil, "platformUrl": nil,
+		"enrolled": false, "enrollmentOpen": false,
 	})
 	assertJSON("/api/clubs/test-club", map[string]any{"id": "test-club", "chatUrl": nil})
 	for _, path := range []string{"/api/activities/course/similar", "/api/activities/custom/similar?limit=12"} {
@@ -123,7 +135,7 @@ func TestCatalogHTTP(t *testing.T) {
 
 func TestCatalogHTTPErrors(t *testing.T) {
 	router := NewRouter(nil, catalogStub{
-		list: func(_, _ string) (catalog.Listing, error) {
+		list: func(_, _, _ string) (catalog.Listing, error) {
 			return catalog.Listing{}, catalog.ErrUnavailable
 		},
 		activity: func(id string) (catalog.ActivityDetail, error) {
@@ -132,6 +144,7 @@ func TestCatalogHTTPErrors(t *testing.T) {
 			}
 			return catalog.ActivityDetail{}, catalog.ErrNotFound
 		},
+		course:  func(string) (catalog.CourseDetail, error) { return catalog.CourseDetail{}, catalog.ErrNotFound },
 		club:    func(string) (catalog.ClubDetail, error) { return catalog.ClubDetail{}, catalog.ErrNotFound },
 		similar: func(string, int) ([]catalog.Activity, error) { return nil, catalog.ErrNotFound },
 	})
@@ -141,6 +154,11 @@ func TestCatalogHTTPErrors(t *testing.T) {
 		code         string
 	}{
 		{"/api/catalog?category=unknown", "", 400, "INVALID_ARGUMENT"},
+		{"/api/catalog?scope=all", "", 400, "INVALID_ARGUMENT"},
+		{"/api/catalog?scope=misis&scope=external", "", 400, "INVALID_ARGUMENT"},
+		{"/api/courses/bad--slug", "", 400, "INVALID_ARGUMENT"},
+		{"/api/courses/missing", "", 404, "NOT_FOUND"},
+		{"/api/courses/demo", "tma invalid", 401, "AUTH_INVALID"},
 		{"/api/catalog?q=" + url.QueryEscape(strings.Repeat("я", 121)), "", 400, "INVALID_ARGUMENT"},
 		{"/api/catalog?q=%FF", "", 400, "INVALID_ARGUMENT"},
 		{"/api/catalog?q=%zz", "", 400, "INVALID_ARGUMENT"},
