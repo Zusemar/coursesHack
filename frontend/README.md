@@ -62,6 +62,22 @@ Education bot (`@itatmisis_edu_bot`) сейчас присылает уведо�
 
 Перезачёт и менторство — две строки в профиле; плитка «Менторы» на главной ведёт в раздел. Новых вкладок нет, длинные пояснения свёрнуты («Правила перезачёта», «Как это работает»).
 
+### Стартовый экран и студенты других вузов
+
+При первом запуске демо (`onboarded: false`) открывается `#/welcome` без таббара. На нём:
+- выбор тем из `interestOptions` — по ним сразу собирается «Подобрали для вас», чтобы новичок не видел пустую подборку;
+- галочка «Я учусь не в МИСИС» и необязательное поле «Вуз»;
+- кнопка «Собрать подборку» (активна, когда выбрана хотя бы одна тема) и ссылка «Пропустить, выберу позже».
+
+Если мини-апп открыли по ссылке из бота (`startapp`), стартовый экран не мешает: участник сразу попадает на нужный экран, а стартовый покажется при следующем обычном запуске. Интересы и вуз меняются в профиле («Интересы», «Где учусь»). «Сбросить демо-данные» снова показывает стартовый экран.
+
+Что меняется для студента другого вуза:
+- **Перезачёт** скрыт в профиле и во вкладке «Хакатоны»: его оформляет учебный офис МИСИС.
+- **Карточки очных событий ITAM в кампусе** получают пункт «Проход в корпус: гостевой пропуск».
+- **Подпись в профиле** — вуз вместо «Студент МИСИС».
+
+Всё остальное (курсы, хакатоны, менторство, планы) доступно без ограничений.
+
 ### В МИСИС и вне вуза
 
 Каждая активность получает `origin: { scope: 'misis' | 'external', name }`. В МИСИС — всё, что проходит в университете: ITAM, клубы, институты (например, «Ярмарка стажировок ИКН»). Вне вуза — события и стажировки внешних организаторов. Как это видно в интерфейсе:
@@ -112,7 +128,7 @@ ITAM_API_UPSTREAM=http://127.0.0.1:8080 npm start
 
 ## Какие данные нужны от API
 
-Предлагаемый контракт совпадает с формами из `mock-api.js`. Его нужно согласовать с бэкендом (Go, REST, JSON, см. `specs/` в ветке `first_back`). Время передаётся в ISO 8601 с часовым поясом.
+Серверные маршруты и их ответы описаны в [контракте API](../docs/API.md). Таблица также содержит маршруты, предложенные для демо. Время передаётся в ISO 8601 с часовым поясом.
 
 Авторизация: `Authorization: tma <initData>` из `Telegram.WebApp.initData`. Сервер проверяет подпись токеном бота.
 
@@ -120,7 +136,7 @@ ITAM_API_UPSTREAM=http://127.0.0.1:8080 npm start
 | --- | --- | --- |
 | `getMe()` | `GET /api/me` | `User` |
 | `setInterests(list)` | `PUT /api/me/interests` | `string[]` |
-| `getHome()` | `GET /api/home` | `{ upcoming, featured, services, newEvents, forYou }` |
+| `getHome()` | `GET /api/home` | `{ upcoming, featured, services, newEvents, recommendations, homework, hasPreferences, campus }` |
 | `getCatalog({ query, category, scope })` | `GET /api/catalog?q=&category=&scope=` | `{ categories, counts, sections, teamFinder, wins }` |
 | `getActivity(id)` | `GET /api/activities/:id` | `Activity` |
 | `getClub(id)` | `GET /api/clubs/:id` | `Club` с `nextEvent` |
@@ -148,13 +164,15 @@ ITAM_API_UPSTREAM=http://127.0.0.1:8080 npm start
 | `sendMentorRequest({ mentorId, goal, details })` | `POST /api/mentor-requests` (`mentorId: null` — подбор координатором) | `MentorRequest` |
 | `listMentorRequests()` | `GET /api/me/mentor-requests` | `MentorRequest[]` |
 | `addToPlans(id)` / `removeFromPlans(id)` | `PUT` / `DELETE /api/activities/{activityId}/saved/me` | Адаптер возвращает `{ activityId, planned }` из серверных ответов `SavedActivity` и `{ ok: true }` |
+| `completeOnboarding({ interests, fromMisis, university })` | `PUT /api/me/onboarding` | `User` в моках |
+| `updateEducation({ fromMisis, university })` | `PUT /api/me/education` | `User` в моках |
 | `sendFeedback({ type, text, subject })` | `POST /api/feedback` (`type: idea \| bug \| appeal`) | `Feedback` |
 
 Секция `course` использует ID курсов для ссылок на `#/course/:id`. Сервер возвращает `wins: null` и `teamFinder: null` при отсутствии подтверждённых данных. Для неизвестной активности сервер возвращает `404 NOT_FOUND` также в маршруте `similar`; экран показывает состояние «Занятие не найдено». Поля серверных ответов описаны в [контракте API](../docs/API.md#первый-срез-каталог-и-карточки).
 
 Ошибки: `{ "code": "...", "message": "текст для пользователя" }`. Коды в моках: `NOT_FOUND`, `NOT_REGISTERED`, `WRONG_CODE`, `EXTERNAL`, `CLOSED`, `INVALID`, `EMPTY`, `NOT_ENROLLED`.
 
-Урок курса — это `Activity` с `courseId` и `lessonNumber`; у записанного на курс `viewer.registration.via === 'course'`. В `Activity` добавлены `origin` и `viewer.planned`; у `CalendarItem` — `external` и статус `planned`. Дедлайн в `getCalendar` получил поле `href` и `kind: 'homework'` для заданий. Статусы `CreditApplication`: `draft`, `review`, `changes`, `approved`, `rejected`; при `changes` в `comment` текст комиссии.
+Урок курса — это `Activity` с `courseId` и `lessonNumber`; у записанного на курс `viewer.registration.via === 'course'`. В демо `User` содержит `onboarded`, `fromMisis` и `university`, а карточка активности — `guestPass`. Главная и действия с рекомендациями используют моковый адаптер. Серверные маршруты для них описаны в [контракте](../docs/API.md#главная-и-рекомендации). В `Activity` добавлены `origin` и `viewer.planned`; у `CalendarItem` — `external` и статус `planned`. Дедлайн в `getCalendar` получил поле `href` и `kind: 'homework'` для заданий. Статусы `CreditApplication`: `draft`, `review`, `changes`, `approved`, `rejected`; при `changes` в `comment` текст комиссии.
 
 ```ts
 type User = { id: string; firstName: string; lastName: string; role: string; interests: string[] };
@@ -240,6 +258,7 @@ type Recommendation = {
 - Хакатоны, стажировки, история посещений и организаторы в моках демонстрационные.
 - ITAM Education: нужен API платформы (курсы, уроки, задания, отправка ответа) или общая авторизация по Telegram вместо кода из бота. Названия курсов взяты с публичной страницы `edu.itatmisis.ru`, уроки, задания и оценки в моках демонстрационные.
 - Перезачёт: список соревнований, правила и сроки подачи — от учебного офиса; загрузка файлов (в демо сохраняются только имена).
+- Студенты других вузов: можно ли им на все курсы ITAM или только на часть, как оформляется гостевой пропуск (кто подаёт списки на охрану, нужен ли паспорт), можно ли им участвовать в перезачёте у себя в вузе.
 - В МИСИС или вне вуза: кто проставляет `origin` (организатор при создании события или модератор) и считать ли события партнёров, проходящие в кампусе, внутренними.
 - Обратная связь и апелляции: куда приходят (чат организаторов, таблица) и как ответ возвращается пользователю.
 - Менторство: менторы в моках вымышленные. Нужны реальный список, кто координатор и куда приходят заявки.
