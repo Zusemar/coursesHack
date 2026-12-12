@@ -5,7 +5,7 @@ import {
 } from './format.js';
 import { icons } from './icons.js';
 import { art, checkMark } from './art.js';
-import { inTelegram, initTelegram, setBackButton, haptic, openExternal, canScanQr, scanQr, startParam } from './telegram.js';
+import { inTelegram, initTelegram, setBackButton, haptic, openExternal, canScanQr, scanQr, startParam, requestWriteAccess } from './telegram.js';
 
 const root = document.querySelector('#app');
 const TABS = [
@@ -16,7 +16,7 @@ const TABS = [
 ];
 const guest = !api.isMock && !inTelegram;
 const mainRoute = guest ? '#/catalog' : '#/';
-const HTTP_SCREENS = ['', 'catalog', 'my', 'profile', 'activity', 'club', 'course'];
+const HTTP_SCREENS = ['', 'catalog', 'my', 'profile', 'activity', 'club', 'course', 'stats'];
 const KIND_LABEL = { course: 'Урок курса', hackathon: 'Хакатон', internship: 'Стажировка', meetup: 'Митап', club: 'Клуб' };
 // Где проходит: редкий фильтр, поэтому не отдельный переключатель, а первый чип ряда со шторкой.
 const SCOPES = [
@@ -904,11 +904,12 @@ function bars(list, { labelKey, valueKey = 'count' }) {
 
 // Профиль: короткий список разделов, детали — на отдельных экранах.
 async function renderProfile(token) {
-  const [user, courses, stats, credits, requests] = await Promise.all([
+  const [user, courses, stats, credits, requests, notifications] = await Promise.all([
     api.getMe(), api.listMyCourses(),
     api.getStats({ period: 'semester' }).catch(() => null),
     api.isMock ? api.listCreditApplications() : [],
     api.isMock ? api.listMentorRequests() : [],
+    api.getNotificationSettings().catch(() => null),
   ]);
   if (token !== ui.token) return;
   const creditNote = credits.some(item => item.status === 'changes')
@@ -952,6 +953,8 @@ async function renderProfile(token) {
     <div class="chips wrap">${user.interests.length ? user.interests.map(item => `<span class="chip lavender">${esc(item)}</span>`).join('') : '<button class="chip" type="button" data-action="interests">+ Добавить</button>'}</div>
     <div class="section-head"><h2>Где учусь</h2><button class="more" type="button" data-action="education">Изменить ${icons.arrowRight(16)}</button></div>
     <p class="muted">${user.fromMisis ? 'В профиле указано: НИТУ МИСИС' : esc(user.university || 'Другой вуз')}${user.institute ? ` · ${esc(user.institute.title)}` : ''}${user.group ? ` · группа ${esc(user.group)}` : ''}</p>
+    ${notifications ? `<h2>Уведомления</h2>
+    <div class="rows"><a class="row" role="button" tabindex="0" data-action="notifications"><span class="thumb icon">${icons.bell(22)}</span><span class="row-body"><strong>Сообщения от бота</strong><small>${notifications.enabled ? 'Включены: занятия, переносы, дедлайны, новое по интересам' : 'Выключены'}</small></span>${icons.arrowRight(18)}</a></div>` : ''}
     ${api.isMock ? `<div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.sparkle(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
     <button class="link center" type="button" data-action="reset">Сбросить демо-данные</button>` : ''}`);
 }
@@ -985,7 +988,7 @@ async function renderServerStats(token) {
       <div class="stat"><b>${stats.saves}</b><small>${plural(stats.saves, 'карточка', 'карточки', 'карточек')} в планах</small></div>
       <div class="stat"><b>${stats.activeDays}</b><small>${plural(stats.activeDays, 'день', 'дня', 'дней')} с действиями</small></div>
     </div>
-    ${stats.topTopic ? `<p class="lead">Чаще всего ты выбирал тему «${esc(stats.topTopic)}».</p>` : ''}
+    ${stats.topTopic ? `<p class="lead">Чаще всего тебе интересна тема «${esc(stats.topTopic)}».</p>` : ''}
     ${heatmap(stats.heatmap, { caption: `Записи и планы по дням, последние ${stats.heatmap.weeks} недель`, words: ['действие', 'действия', 'действий'], none: 'нет действий' })}
     ${total ? '' : `<p class="muted">${period === 'all' ? 'Пока здесь пусто.' : 'За этот период действий нет.'} Запишись на событие или добавь карточку в планы, и она появится в статистике.</p>
       <a class="btn ghost" href="#/catalog" data-tab>Открыть каталог ${icons.arrowRight(20)}</a>`}
@@ -1025,6 +1028,47 @@ async function renderStats(token) {
     <h2>История посещений</h2>
     ${visible.length ? Object.entries(byMonth).map(([name, list]) => `<h3 class="month">${esc(name)}</h3><div class="rows">${list.map(attendanceRow).join('')}</div>`).join('') : '<p class="muted">За этот период посещений нет.</p>'}
   `, { inner: true });
+}
+
+const NOTIFICATION_KINDS = { reminder: 'Напоминание', change: 'Перенос', deadline: 'Дедлайн', new_activity: 'Новое' };
+
+async function openNotifications() {
+  let settings = await api.getNotificationSettings();
+  const dialog = openSheet('<div class="sheet-body"></div>');
+  const body = dialog.querySelector('.sheet-body');
+  const draw = () => {
+    const note = api.isMock
+      ? 'В демо настройка только запоминается, сообщения отправляет сервер.'
+      : settings.available ? '' : 'Сервер сейчас не отправляет сообщения: бот не подключён. Настройка сохранится.';
+    body.innerHTML = `
+      <div class="sheet-head"><strong>Уведомления</strong><button class="icon" type="button" data-close aria-label="Закрыть">${icons.close(20)}</button></div>
+      <p class="muted">Бот напишет за сутки до занятия, на которое есть запись или которое в планах, сообщит о переносе времени или аудитории, о дедлайне заявки за двое суток и о новых событиях по твоим интересам. Время — московское.</p>
+      <button class="toggle" type="button" data-toggle aria-pressed="${settings.enabled}">${icons.bell(18)}<span>${settings.enabled ? 'Сообщения включены' : 'Сообщения выключены'}</span></button>
+      ${note ? `<p class="hint">${esc(note)}</p>` : ''}
+      ${settings.recent.length ? `<h3 class="month">Последние сообщения</h3><div class="rows">${settings.recent.map(item => `
+        <div class="row static"><span class="row-body"><strong>${esc(NOTIFICATION_KINDS[item.kind] ?? item.kind)}</strong><small>${esc(item.text.split('\n')[0])}</small><small>${join([longDate(item.createdAt), time(item.createdAt), item.status === 'sent' ? 'доставлено' : item.status === 'pending' ? 'в очереди' : 'не доставлено'])}</small></span></div>`).join('')}</div>` : ''}`;
+  };
+  draw();
+  body.addEventListener('click', async event => {
+    const toggle = event.target.closest('[data-toggle]');
+    if (!toggle || toggle.disabled) return;
+    const next = !settings.enabled;
+    toggle.disabled = true;
+    try {
+      if (next && (await requestWriteAccess()) === false) {
+        toast('Без разрешения бот не сможет писать тебе');
+        return;
+      }
+      settings = await api.setNotifications(next);
+      draw();
+      haptic();
+      render();
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      toggle.disabled = false;
+    }
+  });
 }
 
 async function openInterests() {
@@ -1862,6 +1906,7 @@ root.addEventListener('click', event => {
   else if (action === 'checkin') quickCheckin();
   else if (action === 'interests') openInterests().catch(error => toast(error.message));
   else if (action === 'education') openEducation().catch(error => toast(error.message));
+  else if (action === 'notifications') openNotifications().catch(error => toast(error.message));
   else if (action === 'retry') render();
   else if (action === 'rec-menu') openRecMenu(control.dataset.id);
   else if (action === 'catalog-type') setCatalogType(control.dataset.type);

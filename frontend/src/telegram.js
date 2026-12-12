@@ -65,3 +65,10 @@ export function scanQr(text) {
 export function startParam() {
   return tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get('startapp') || '';
 }
+
+// Разрешение боту писать пользователю (Bot API 6.9+). Вне Telegram или в старом клиенте
+// возвращает null: тогда сервер узнает о запрете при первой отправке и выключит уведомления.
+export function requestWriteAccess() {
+  if (!supports('6.9') || !tg.requestWriteAccess) return Promise.resolve(null);
+  return new Promise(resolve => tg.requestWriteAccess(granted => resolve(Boolean(granted))));
+}

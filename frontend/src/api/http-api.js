@@ -62,7 +62,9 @@ export const cancelRegistration = id => request(`${activityPath(id)}/registratio
 export const enroll = id => request(enrollmentPath(id), { method: 'POST' });
 export const leaveCourse = id => request(enrollmentPath(id), { method: 'DELETE' });
 export const listMyCourses = () => request('/api/me/courses');
-export const getStats = ({ period = 'semester' } = {}) => request(`/api/me/stats?${new URLSearchParams({ period })}`);
+export const getNotificationSettings = () => request('/api/me/notifications');
+export const setNotifications = enabled => request('/api/me/notifications', { method: 'PUT', body: { enabled } });
+export const getStats =({ period = 'semester' } = {}) => request(`/api/me/stats?${new URLSearchParams({ period })}`);
 export const getCalendar = ({ from, to }) => request(`/api/me/calendar?${new URLSearchParams({ from, to })}`);
 
 export async function getCalendarWindow({ from, to }) {

@@ -35,7 +35,7 @@ npm start
 | 03 | Карточка: когда, где, дедлайн заявки, команда, формат; запись или переход к организатору; для хакатонов «Найти команду в TeamFinder»; блок «Похожее» | `#/activity/:id` |
 | 04 | Расписание «Месяц / Список». Сетка целыми неделями, выбор дня, личные занятия, афиша, дедлайны и переносы. QR доступен в демо | `#/my` |
 | 05 | После сканирования QR: «Вы на занятии», что дальше | `#/visit/:id` |
-| 06 | Профиль: сводка «Моя активность» (ведёт в статистику), «Мои курсы» с прогрессом, вход в перезачёт и менторство, интересы | `#/profile` |
+| 06 | Профиль: сводка «Моя активность» (ведёт в статистику), «Мои курсы» с прогрессом, вход в перезачёт и менторство, интересы, шторка «Уведомления» с переключателем и последними сообщениями бота | `#/profile` |
 | — | Курс ITAM Education: прогресс, задания, ближайшие уроки, прошедшие уроки, запись на весь курс | `#/course/:id` |
 | — | Задание: срок, описание, отправка ответа, статус и оценка | `#/homework/:id` |
 | — | Перезачёт: мои заявки со статусами, правила; форма из трёх шагов (тип, соревнование и результат, подтверждения), черновик или отправка комиссии | `#/credits`, `#/credits/new`, `#/credits/:id` |
@@ -140,6 +140,8 @@ ITAM_API_UPSTREAM=http://127.0.0.1:8080 npm start
 | `getSuggestions()` | `GET /api/me/suggestions` | `Club[]` по интересам |
 | `getCalendar({ from, to })` | `GET /api/me/calendar?from=&to=` (даты `YYYY-MM-DD`) | `{ items: CalendarItem[], deadlines: Deadline[], next: Activity \| null }` |
 | `getStats({ period })` | `GET /api/me/stats?period=month\|semester\|all` | Мок — `Stats` с посещениями; HTTP — `Wrapped` из [API](../docs/API.md#wrapped-личная-статистика) |
+| `getNotificationSettings()` | `GET /api/me/notifications` | `{ enabled, available, recent }`; в моке настройка только запоминается |
+| `setNotifications(enabled)` | `PUT /api/me/notifications` | То же |
 | `getRecommendations({ limit })` | `GET /api/me/recommendations?limit=` | `Recommendation[]` |
 | `sendRecommendationFeedback(id, action)` | `POST /api/me/recommendations/:activityId/feedback` с `{ action: 'not_interested' \| 'undo' }` | `{ ok: true }` |
 | `getSimilar(id)` | `GET /api/activities/:id/similar` | `Activity[]` |

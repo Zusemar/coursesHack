@@ -32,6 +32,7 @@ function emptyState() {
     mentorRequests: [],
     plans: [],
     feedback: [],
+    notifications: false,
   };
 }
 
@@ -790,4 +791,20 @@ export function resetDemo() {
     // ничего
   }
   return ok({ ok: true });
+}
+
+// ---------- Уведомления (specs/notifications.md) ----------
+// В демо настройка только запоминается: сообщения отправляет сервер через бота.
+
+// GET /api/me/notifications
+export function getNotificationSettings() {
+  return ok({ enabled: load().notifications, available: false, recent: [] });
+}
+
+// PUT /api/me/notifications { enabled }
+export function setNotifications(enabled) {
+  const state = load();
+  state.notifications = Boolean(enabled);
+  save(state);
+  return getNotificationSettings();
 }

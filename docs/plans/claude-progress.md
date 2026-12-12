@@ -39,7 +39,17 @@
   - документация: `docs/API.md`, `specs/analytics.md`, `specs/README.md`, `docs/PROJECT_CONTEXT.md`, `frontend/README.md`.
 - Тесты: `TestStatsRange`, `TestBuildStats`, `TestStatsRequestValidation`, `TestPostgresStats` (изоляция пользователей, отмена записи, периоды) — PASS.
 
-### 3. Уведомления — в работе
+### 3. Уведомления — сделано
+
+- Миграция `00009`: согласие в `users`, `notification_session_snapshots` (что пользователь уже знает о занятии), `notification_deliveries` (очередь и история, `UNIQUE (user_id, dedupe_key)`).
+- Сценарии: напоминание за 24 ч (запись, курс, план), перенос времени или места (сравнение со снимком), дедлайн заявки за 48 ч для карточек в планах, новые события по интересам (после включения, до 3 за цикл).
+- Доставка: воркер в том же процессе раз в `NOTIFICATIONS_INTERVAL`. Аренда строк `FOR UPDATE SKIP LOCKED` на 5 минут, до 3 попыток, просроченное → `skipped`. 403 или «chat not found» → `failed` и выключение согласия. Токен не попадает в ошибки.
+- API: `GET/PUT /api/me/notifications`. CLI: `notify-preview` (ничего не пишет), `notify-once`.
+- Фронт: строка «Уведомления» в профиле, шторка с переключателем (`requestWriteAccess` через `supports('6.9')`) и последними сообщениями. В моке настройка только запоминается.
+- Найдено при e2e: экран `stats` не входил в `HTTP_SCREENS` и в HTTP-режиме уводил на главную — исправлено. Родовые формы в текстах заменены нейтральными.
+- Тесты: `TestPlanNotifications`, `TestDeliver`, `TestBotSend` (httptest), `TestNotificationsConfiguration`, `TestNotificationsRequestValidation`, `TestPostgresNotifications` (дедупликация, перенос, история, изоляция, отписка) — PASS.
+- Внешний блокер: реальная отправка требует боевого `TELEGRAM_BOT_TOKEN` на сервере; проверено только с подменным Bot API. Нужна проверка на двух реальных аккаунтах после деплоя.
+- E2E: headless Chrome, локально подписанный initData (скрипт вне репозитория), 390 и 320 px — без горизонтальной прокрутки.
 
 ### 4. Внешние мероприятия — не начато
 
@@ -51,7 +61,7 @@
 
 ## Локальные коммиты
 
-(заполняется по мере коммитов)
+- `747a2f1` feat: add personal Wrapped stats API and screen
 
 ## Команды
 

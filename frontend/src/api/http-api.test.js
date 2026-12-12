@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   addToPlans, advanceOnboarding, completeOnboarding, getCalendar, getCalendarWindow, getCatalog, getHome, listInstitutes,
-  getRecommendations, getStats, removeFromPlans, sendRecommendationFeedback, skipOnboarding, updateEducation,
+  getNotificationSettings, getRecommendations, getStats, removeFromPlans, setNotifications, sendRecommendationFeedback, skipOnboarding, updateEducation,
 } from './http-api.js';
 import { lastEventDay } from '../format.js';
 
@@ -148,4 +148,16 @@ test('статистика запрашивает период и возвращ
   assert.deepEqual(await getStats({ period: 'month' }), payload);
   assert.deepEqual(await getStats(), payload);
   assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), ['/api/me/stats?period=month', '/api/me/stats?period=semester']);
+});
+
+test('уведомления читают и меняют настройку через /api/me/notifications', async t => {
+  const payload = { enabled: true, available: true, recent: [] };
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(payload));
+  assert.deepEqual(await getNotificationSettings(), payload);
+  assert.deepEqual(await setNotifications(true), payload);
+  const calls = fetch.mock.calls.map(({ arguments: [path, options] }) => [path, options.method, options.body]);
+  assert.deepEqual(calls, [
+    ['/api/me/notifications', 'GET', undefined],
+    ['/api/me/notifications', 'PUT', '{"enabled":true}'],
+  ]);
 });

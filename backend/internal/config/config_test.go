@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoad(t *testing.T) {
@@ -84,6 +85,42 @@ func TestDevAuthConfiguration(t *testing.T) {
 				}
 			} else if err != nil || got.DevAuthToken != tc.token {
 				t.Fatal("unexpected development authorization configuration")
+			}
+		})
+	}
+}
+
+func TestNotificationsConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		name, enabled, interval, appURL string
+		want                            Notifications
+		wantError                       bool
+	}{
+		{name: "defaults", want: Notifications{Enabled: true, Interval: time.Minute}},
+		{name: "off", enabled: "off", want: Notifications{Interval: time.Minute}},
+		{name: "custom interval and app link", enabled: "on", interval: "30s", appURL: "https://t.me/coursesHack_ITAMBot/app/",
+			want: Notifications{Enabled: true, Interval: 30 * time.Second, AppURL: "https://t.me/coursesHack_ITAMBot/app"}},
+		{name: "bad switch", enabled: "yes", wantError: true},
+		{name: "too short interval", interval: "1s", wantError: true},
+		{name: "not a duration", interval: "5", wantError: true},
+		{name: "foreign host", appURL: "https://example.com/bot/app", wantError: true},
+		{name: "plain HTTP", appURL: "http://t.me/bot/app", wantError: true},
+		{name: "with query", appURL: "https://t.me/bot/app?startapp=x", wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", "postgres://itam@localhost/itam")
+			t.Setenv("NOTIFICATIONS", tc.enabled)
+			t.Setenv("NOTIFICATIONS_INTERVAL", tc.interval)
+			t.Setenv("MINI_APP_URL", tc.appURL)
+			got, err := Load()
+			if tc.wantError {
+				if err == nil {
+					t.Fatal("expected a configuration error")
+				}
+				return
+			}
+			if err != nil || got.Notifications != tc.want {
+				t.Fatalf("got %+v, %v; want %+v", got.Notifications, err, tc.want)
 			}
 		})
 	}
