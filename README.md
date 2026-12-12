@@ -1,6 +1,6 @@
 # ITAM.Bot
 
-Telegram Mini App для внеучебных активностей студентов. Backend создаётся с нуля в общем с фронтендом репозитории.
+Telegram Mini App для внеучебных активностей студентов. На `first_back` подключены HTTP-каталог, профиль, запись, планы и календарь. Главная, рекомендации и онбординг реализованы на сервере и ожидают подключения к клиенту. [Контекст и статус модулей](docs/PROJECT_CONTEXT.md)
 
 ## Запуск через Docker Compose
 
@@ -95,7 +95,7 @@ curl -fsS -H "$auth_header" "$api_url/home"
 curl -fsS -H "$auth_header" "$api_url/me/recommendations?limit=6"
 ```
 
-Для скрытия карточки отправьте `POST /api/me/recommendations/{activityId}/feedback` с `Content-Type: application/json` и `{"action":"not_interested"}`. Для возврата отправьте `{"action":"undo"}`. Главная в текущем frontend использует моки. Новые маршруты можно проверить напрямую по HTTP.
+Для скрытия карточки отправьте `POST /api/me/recommendations/{activityId}/feedback` с `Content-Type: application/json` и `{"action":"not_interested"}`. Для возврата отправьте `{"action":"undo"}`. Главная доступна в клиентском демо на моках. Серверную главную и рекомендации можно проверить напрямую по HTTP. Маршруты онбординга и редактирования вуза описаны в [контракте профиля](docs/API.md#профиль-и-личные-действия).
 
 ## Проверки
 
@@ -122,10 +122,10 @@ curl -fsS 'http://127.0.0.1:8080/api/activities/design-practice/similar?limit=3'
 
 ## Документация
 
-- [HTTP API и черновик продуктового контракта](docs/API.md)
-- [Предлагаемая схема PostgreSQL](docs/DATABASE.md)
-- [Актуальный аудит frontend и план синхронизации API](docs/plans/api-sync.md)
-- [Первоначальный аудит frontend и план интеграции](docs/plans/frontend-integration.md)
+- [Реализованный HTTP API и предложения к согласованию](docs/API.md)
+- [Текущая схема PostgreSQL](docs/DATABASE.md)
+- [Приоритеты защиты, серверные задачи и решения команды](docs/plans/api-sync.md)
+- [История frontend и задачи интеграции с маршрутами](docs/plans/frontend-integration.md)
 - [План Registration, Enrollment & Plans](docs/plans/registration.md)
 - [План Auth & Profile](docs/plans/auth-profile.md)
 - [План Catalog](docs/plans/catalog.md)

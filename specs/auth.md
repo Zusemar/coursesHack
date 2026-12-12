@@ -1,6 +1,6 @@
 # Идентификация в Telegram Mini App
 
-Статус — вход по учётной записи Telegram через [@coursesHack_ITAMBot](https://t.me/coursesHack_ITAMBot). Серверный вход реализован через [HTTP API](../docs/API.md#общие-правила-черновика).
+Статус — сервер проверяет `initData` для входа через [@coursesHack_ITAMBot](https://t.me/coursesHack_ITAMBot). HTTP-адаптер передаёт данные Telegram на уже подключённых экранах. Публичный HTTPS-вход, повторное открытие после истечения сессии и изоляцию двух аккаунтов предстоит принять на реальных устройствах. [HTTP API](../docs/API.md#общие-правила)
 
 ## Цель
 
