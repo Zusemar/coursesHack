@@ -19,7 +19,7 @@ import (
 const calendarPath = "/api/me/calendar"
 
 func TestCalendarRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
 	header := signedIdentity(auth.Identity{ID: 1, FirstName: "Тест"}, time.Now())
 	valid := calendarPath + "?from=2026-12-01&to=2026-12-31"
 	requireAPIError(t, profileRequest(router, "GET", valid, "", ""), 401, "AUTH_REQUIRED")
@@ -55,7 +55,7 @@ func TestPostgresCalendar(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	router := NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), auth.NewVerifier(testBotToken, ""))
+	router := newTestRouter(pool, auth.NewVerifier(testBotToken, ""))
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 

@@ -3,17 +3,29 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/catalog"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+func TestParticipationUnavailableResponse(t *testing.T) {
+	res := httptest.NewRecorder()
+	writeActivityActionError(res, service.ErrParticipationUnavailable)
+	requireAPIError(t, res, http.StatusServiceUnavailable, "UNAVAILABLE")
+	const want = "{\"code\":\"UNAVAILABLE\",\"message\":\"Личные действия временно недоступны\"}\n"
+	if res.Body.String() != want {
+		t.Fatalf("got %q, want %q", res.Body.String(), want)
+	}
+}
+
 func TestActivityActionsRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
 	header := signedIdentity(auth.Identity{ID: 1, FirstName: "Тест"}, time.Now())
 	for _, route := range []struct{ method, path string }{
 		{"POST", "/api/activities/activity/registrations"},
@@ -57,7 +69,7 @@ func TestPostgresActivityActions(t *testing.T) {
 	}
 	pool := openPool()
 	verifier := auth.NewVerifier(testBotToken, "")
-	router := NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), verifier)
+	router := newTestRouter(pool, verifier)
 	if _, err := pool.Exec(ctx, registrationFixture); err != nil {
 		t.Fatal(err)
 	}
@@ -132,16 +144,21 @@ func TestPostgresActivityActions(t *testing.T) {
 		if before.RegistrationState != "open" || before.SeatsLeft == nil || *before.SeatsLeft != 1 {
 			t.Fatalf("open card: %+v", before)
 		}
-		saved := requireJSON[catalog.SavedActivity](t, do("PUT", plan, alice), 201)
-		if repeat := requireJSON[catalog.SavedActivity](t, do("PUT", plan, alice), 200); repeat != saved || saved.ActivityID != "event" || saved.SavedAt.IsZero() {
+		saved := requireJSON[savedActivityResponse](t, do("PUT", plan, alice), 201)
+		if repeat := requireJSON[savedActivityResponse](t, do("PUT", plan, alice), 200); repeat != saved || saved.ActivityID != "event" || saved.SavedAt.IsZero() {
 			t.Fatalf("saved plan and replay: %+v, %+v", saved, repeat)
 		}
 		wantViewer(getActivity(activity, alice).Viewer, "", true)
-		reg := requireJSON[catalog.Registration](t, do("POST", registration, alice), 201)
-		if reg.ID == "" || reg.Status != "confirmed" || reg.ActivityID != "event" || reg.CreatedAt.IsZero() || reg.Via != "" {
+		response := do("POST", registration, alice)
+		reg := requireJSON[registrationResponse](t, response, 201)
+		fields := requireJSON[map[string]json.RawMessage](t, response, 201)
+		if len(fields) != 4 || fields["id"] == nil || fields["activityId"] == nil || fields["status"] == nil || fields["createdAt"] == nil {
+			t.Fatalf("direct registration wire fields: %s", response.Body)
+		}
+		if reg.ID == "" || reg.Status != "confirmed" || reg.ActivityID != "event" || reg.CreatedAt.IsZero() {
 			t.Fatalf("registration: %+v", reg)
 		}
-		if repeat := requireJSON[catalog.Registration](t, do("POST", registration, alice), 200); repeat != reg {
+		if repeat := requireJSON[registrationResponse](t, do("POST", registration, alice), 200); repeat != reg {
 			t.Fatalf("different registration on retry: %+v and %+v", reg, repeat)
 		}
 		requireAPIError(t, do("POST", registration, bob), 409, "REGISTRATION_FULL")
@@ -180,14 +197,14 @@ func TestPostgresActivityActions(t *testing.T) {
 		wantOK(do("DELETE", registration+"/me", alice))
 		wantOK(do("DELETE", registration+"/me", alice))
 		wantViewer(getActivity(activity, alice).Viewer, "", true)
-		next := requireJSON[catalog.Registration](t, do("POST", registration, alice), 201)
+		next := requireJSON[registrationResponse](t, do("POST", registration, alice), 201)
 		if next.ID == reg.ID {
 			t.Fatal("rebooking should issue a new registration ID")
 		}
 		if _, err := pool.Exec(ctx, "UPDATE activities SET deadline_at = now() WHERE id = 'event'"); err != nil {
 			t.Fatal(err)
 		}
-		if repeat := requireJSON[catalog.Registration](t, do("POST", registration, alice), 200); repeat != next {
+		if repeat := requireJSON[registrationResponse](t, do("POST", registration, alice), 200); repeat != next {
 			t.Fatalf("retry after deadline: %+v", repeat)
 		}
 		wantOK(do("DELETE", plan, alice))
@@ -197,16 +214,13 @@ func TestPostgresActivityActions(t *testing.T) {
 		requireAPIError(t, do("POST", registration, bob), 409, "REGISTRATION_CLOSED")
 
 		externalPlan := "/api/activities/external/saved/me"
-		requireJSON[catalog.SavedActivity](t, do("PUT", externalPlan, alice), 201)
+		requireJSON[savedActivityResponse](t, do("PUT", externalPlan, alice), 201)
 		wantViewer(getActivity("/api/activities/external", alice).Viewer, "", true)
 	})
 
 	t.Run("course enrollment and reopened backend", func(t *testing.T) {
 		for range 2 {
-			body := requireJSON[struct {
-				CourseID string
-				Enrolled bool
-			}](t, do("POST", enrollment, alice), 200)
+			body := requireJSON[enrollmentResponse](t, do("POST", enrollment, alice), 200)
 			if body.CourseID != "course" || !body.Enrolled {
 				t.Fatalf("enrollment: %+v", body)
 			}
@@ -230,7 +244,7 @@ func TestPostgresActivityActions(t *testing.T) {
 		if other.Enrolled || other.NextLesson == nil || other.NextLesson.Viewer.Registration != nil {
 			t.Fatalf("course detail for another user: %+v", other)
 		}
-		if courses := requireJSON[[]catalog.MyCourse](t, do("GET", myCourses, bob), 200); courses == nil || len(courses) != 0 {
+		if courses := requireJSON[[]myCourseResponse](t, do("GET", myCourses, bob), 200); courses == nil || len(courses) != 0 {
 			t.Fatalf("expected empty courses for Bob: %+v", courses)
 		}
 		if _, err := pool.Exec(ctx, "UPDATE courses SET enrollment_open = false WHERE id = 'course'"); err != nil {
@@ -239,14 +253,14 @@ func TestPostgresActivityActions(t *testing.T) {
 		requireJSON[map[string]any](t, do("POST", enrollment, alice), 200)
 		requireAPIError(t, do("POST", enrollment, bob), 409, "CLOSED")
 
-		persisted := requireJSON[catalog.Registration](t, do("POST", "/api/activities/persist/registrations", alice), 201)
+		persisted := requireJSON[registrationResponse](t, do("POST", "/api/activities/persist/registrations", alice), 201)
 		pool.Close()
 		pool = openPool()
-		router = NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), verifier)
+		router = newTestRouter(pool, verifier)
 		wantViewer(getActivity("/api/activities/persist", alice).Viewer, persisted.ID, false)
 		wantViewer(getActivity("/api/activities/external", alice).Viewer, "", true)
 
-		courses := requireJSON[[]catalog.MyCourse](t, do("GET", myCourses, alice), 200)
+		courses := requireJSON[[]myCourseResponse](t, do("GET", myCourses, alice), 200)
 		if len(courses) != 1 || courses[0].ID != "course" || !courses[0].Enrolled || courses[0].EnrollmentOpen ||
 			courses[0].NextLesson == nil || courses[0].Progress.Total != 2 || courses[0].Progress.Done != 1 {
 			t.Fatalf("persisted courses: %+v", courses)
@@ -261,7 +275,7 @@ func TestPostgresActivityActions(t *testing.T) {
 			}
 		}
 		wantViewer(getActivity("/api/activities/lesson", alice).Viewer, "", false)
-		if courses := requireJSON[[]catalog.MyCourse](t, do("GET", myCourses, alice), 200); courses == nil || len(courses) != 0 {
+		if courses := requireJSON[[]myCourseResponse](t, do("GET", myCourses, alice), 200); courses == nil || len(courses) != 0 {
 			t.Fatalf("courses after leaving: %+v", courses)
 		}
 	})
@@ -281,7 +295,7 @@ func TestPostgresActivityActions(t *testing.T) {
 		if second.Code == 201 {
 			first, second = second, first
 		}
-		requireJSON[catalog.Registration](t, first, 201)
+		requireJSON[registrationResponse](t, first, 201)
 		requireAPIError(t, second, 409, "REGISTRATION_FULL")
 		var count int
 		if err := pool.QueryRow(ctx, "SELECT count(*) FROM registrations WHERE activity_id = 'race'").Scan(&count); err != nil || count != 1 {

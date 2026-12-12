@@ -11,60 +11,62 @@ import (
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/catalog"
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/go-chi/chi/v5"
 )
 
-type activityActions interface {
-	Register(context.Context, auth.Identity, string) (catalog.Registration, bool, error)
-	CancelRegistration(context.Context, auth.Identity, string) error
-	SaveActivity(context.Context, auth.Identity, string) (catalog.SavedActivity, bool, error)
-	RemoveSavedActivity(context.Context, auth.Identity, string) error
-	SetEnrollment(context.Context, auth.Identity, string, bool) error
+type participationActions interface {
+	Register(context.Context, domain.ProfileIdentity, string) (service.RegistrationConfirmation, bool, error)
+	CancelRegistration(context.Context, int64, string) error
+	SaveActivity(context.Context, domain.ProfileIdentity, string) (domain.SavedActivity, bool, error)
+	RemoveSavedActivity(context.Context, int64, string) error
+	SetEnrollment(context.Context, domain.ProfileIdentity, string, bool) (service.CourseEnrollment, error)
+}
+
+type myCoursesReader interface {
 	MyCourses(context.Context) ([]catalog.MyCourse, error)
 }
 
 type activityAction func(context.Context, auth.Identity, string) (body any, status int, err error)
 
-func mountActivityActions(router chi.Router, store activityActions) {
+func mountActivityActions(router chi.Router, participation participationActions, courses myCoursesReader) {
 	router.Post("/api/activities/{activityId}/registrations", activityActionHandler("activityId",
 		func(ctx context.Context, user auth.Identity, id string) (any, int, error) {
-			record, created, err := store.Register(ctx, user, id)
-			return record, creationStatus(created), err
+			record, created, err := participation.Register(ctx, domain.ProfileIdentity(user), id)
+			return registrationResponse{
+				ID: record.ID, ActivityID: record.ActivityID, Status: record.Status, CreatedAt: record.CreatedAt,
+			}, creationStatus(created), err
 		}))
 	router.Delete("/api/activities/{activityId}/registrations/me", activityActionHandler("activityId",
 		func(ctx context.Context, user auth.Identity, id string) (any, int, error) {
-			return removedLink(store.CancelRegistration(ctx, user, id))
+			return removedLink(participation.CancelRegistration(ctx, user.ID, id))
 		}))
 	router.Put("/api/activities/{activityId}/saved/me", activityActionHandler("activityId",
 		func(ctx context.Context, user auth.Identity, id string) (any, int, error) {
-			saved, created, err := store.SaveActivity(ctx, user, id)
-			return saved, creationStatus(created), err
+			saved, created, err := participation.SaveActivity(ctx, domain.ProfileIdentity(user), id)
+			return savedActivityResponse{ActivityID: saved.ActivityID, SavedAt: saved.SavedAt}, creationStatus(created), err
 		}))
 	router.Delete("/api/activities/{activityId}/saved/me", activityActionHandler("activityId",
 		func(ctx context.Context, user auth.Identity, id string) (any, int, error) {
-			return removedLink(store.RemoveSavedActivity(ctx, user, id))
+			return removedLink(participation.RemoveSavedActivity(ctx, user.ID, id))
 		}))
-	router.Post("/api/courses/{courseId}/enrollment", activityActionHandler("courseId", enrollmentAction(store, true)))
-	router.Delete("/api/courses/{courseId}/enrollment", activityActionHandler("courseId", enrollmentAction(store, false)))
+	router.Post("/api/courses/{courseId}/enrollment", activityActionHandler("courseId", enrollmentAction(participation, true)))
+	router.Delete("/api/courses/{courseId}/enrollment", activityActionHandler("courseId", enrollmentAction(participation, false)))
 	router.Get("/api/me/courses", activityActionHandler("",
 		func(ctx context.Context, _ auth.Identity, _ string) (any, int, error) {
-			courses, err := store.MyCourses(ctx)
-			return courses, http.StatusOK, err
+			result, err := courses.MyCourses(ctx)
+			return myCourseResponses(result), http.StatusOK, err
 		}))
 }
 
 func removedLink(err error) (any, int, error) {
-	return struct {
-		OK bool `json:"ok"`
-	}{true}, http.StatusOK, err
+	return removedLinkResponse{OK: true}, http.StatusOK, err
 }
 
-func enrollmentAction(store activityActions, enrolled bool) activityAction {
+func enrollmentAction(participation participationActions, enrolled bool) activityAction {
 	return func(ctx context.Context, user auth.Identity, id string) (any, int, error) {
-		return struct {
-			CourseID string `json:"courseId"`
-			Enrolled bool   `json:"enrolled"`
-		}{id, enrolled}, http.StatusOK, store.SetEnrollment(ctx, user, id, enrolled)
+		result, err := participation.SetEnrollment(ctx, domain.ProfileIdentity(user), id, enrolled)
+		return enrollmentResponse{CourseID: result.CourseID, Enrolled: result.Enrolled}, http.StatusOK, err
 	}
 }
 
@@ -115,7 +117,7 @@ func writeActivityActionError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errInvalidArgument):
 		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Некорректный параметр запроса")
-	case errors.Is(err, catalog.ErrNotFound):
+	case errors.Is(err, domain.ErrResourceNotFound):
 		writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "Карточка не найдена")
 	case errors.Is(err, domain.ErrExternal):
 		writeAPIError(w, http.StatusConflict, "EXTERNAL", "Регистрация у организатора")
@@ -125,9 +127,9 @@ func writeActivityActionError(w http.ResponseWriter, err error) {
 		writeAPIError(w, http.StatusConflict, "REGISTRATION_FULL", "Свободных мест нет")
 	case errors.Is(err, domain.ErrRegistrationDisabled):
 		writeAPIError(w, http.StatusConflict, "REGISTRATION_DISABLED", "Прямая запись недоступна")
-	case errors.Is(err, catalog.ErrEnrollmentClosed):
+	case errors.Is(err, domain.ErrEnrollmentClosed):
 		writeAPIError(w, http.StatusConflict, "CLOSED", "Набор на курс закрыт")
-	case errors.Is(err, catalog.ErrUnavailable):
+	case errors.Is(err, service.ErrParticipationUnavailable), errors.Is(err, catalog.ErrUnavailable):
 		log.Printf("activity actions: %v", err)
 		writeAPIError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "Личные действия временно недоступны")
 	default:

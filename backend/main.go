@@ -68,9 +68,10 @@ func run(ctx context.Context, args []string) error {
 
 	verifier := auth.NewVerifier(cfg.TelegramBotToken, cfg.DevAuthToken)
 	profiles := service.NewProfile(postgres.NewProfileRepository(pool))
+	participation := service.NewParticipation(postgres.NewParticipationRepository(pool))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(pool.Ping, catalog.NewStore(pool), profiles, verifier),
+		Handler:           httpapi.NewRouter(pool.Ping, catalog.NewStore(pool), profiles, participation, verifier),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

@@ -112,7 +112,7 @@ func TestAuthorizationMiddleware(t *testing.T) {
 }
 
 func TestProfileRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
 	header := signedIdentity(auth.Identity{ID: 309, FirstName: "Имя"}, time.Now())
 	for _, tc := range []struct {
 		name, contentType, body string
@@ -142,7 +142,7 @@ func TestProfileRequestValidation(t *testing.T) {
 }
 
 func TestOnboardingRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
 	header := signedIdentity(auth.Identity{ID: 309, FirstName: "Тест"}, time.Now())
 	for _, path := range []string{"/api/me/onboarding", "/api/me/onboarding/step", "/api/me/education"} {
 		requireAPIError(t, profileRequest(router, "PUT", path, "", ""), 401, "AUTH_REQUIRED")
@@ -205,6 +205,11 @@ func newTestProfile(pool *pgxpool.Pool) *service.Profile {
 	return service.NewProfile(postgres.NewProfileRepository(pool))
 }
 
+func newTestRouter(pool *pgxpool.Pool, verifier auth.Verifier) http.Handler {
+	participation := service.NewParticipation(postgres.NewParticipationRepository(pool))
+	return NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), participation, verifier)
+}
+
 func TestPostgresProfile(t *testing.T) {
 	cfg := postgresTestConfig(t, "PROFILE_TEST_DATABASE_URL", "profile_test")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -216,7 +221,7 @@ func TestPostgresProfile(t *testing.T) {
 	defer pool.Close()
 
 	devToken := strings.Repeat("b", 32)
-	router := NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), auth.NewVerifier(testBotToken, devToken))
+	router := newTestRouter(pool, auth.NewVerifier(testBotToken, devToken))
 	now := time.Now().Add(-time.Minute)
 	user := auth.Identity{ID: 4294967300, FirstName: "Тест", LastName: "Первый"}
 	oldLogin := signedIdentity(user, now)
@@ -309,7 +314,7 @@ func TestPostgresProfile(t *testing.T) {
 	if dev.ID != "4503599627370496" || len(dev.Interests) != 0 {
 		t.Fatalf("unexpected dev profile %+v", dev)
 	}
-	production := NewRouter(nil, nil, newTestProfile(pool), auth.NewVerifier(testBotToken, ""))
+	production := NewRouter(nil, nil, newTestProfile(pool), nil, auth.NewVerifier(testBotToken, ""))
 	requireAPIError(t, profileRequest(production, "GET", "/api/me", "", "", "dev "+devToken), 401, "AUTH_INVALID")
 
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 3 {
@@ -337,7 +342,7 @@ func TestPostgresOnboarding(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	router := NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), auth.NewVerifier(testBotToken, ""))
+	router := newTestRouter(pool, auth.NewVerifier(testBotToken, ""))
 	identity := auth.Identity{ID: 301, FirstName: "Алиса"}
 	alice := signedIdentity(identity, time.Now().Add(-time.Minute))
 	aliceAgain := signedIdentity(identity, time.Now())

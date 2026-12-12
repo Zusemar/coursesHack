@@ -121,7 +121,7 @@ func recommend(records []activityRecord, interests, hidden []string, now time.Ti
 }
 
 func (s *Store) SetRecommendationHidden(ctx context.Context, user auth.Identity, id string, hidden bool) error {
-	return s.withActivity(ctx, id, func(tx pgx.Tx, _ domain.DirectRegistrationRules) error {
+	err := postgres.WithPublishedActivityLock(ctx, s.db, id, func(tx pgx.Tx, _ domain.DirectRegistrationRules) error {
 		if !hidden {
 			_, err := tx.Exec(ctx, "DELETE FROM hidden_recommendations WHERE user_id = $1 AND activity_id = $2", user.ID, id)
 			return err
@@ -135,4 +135,8 @@ func (s *Store) SetRecommendationHidden(ctx context.Context, user auth.Identity,
 		`, user.ID, id)
 		return err
 	})
+	if err != nil {
+		return databaseError("change activity links", err)
+	}
+	return nil
 }

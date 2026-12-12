@@ -16,7 +16,7 @@ import (
 )
 
 var (
-	ErrNotFound    = errors.New("catalog resource not found")
+	ErrNotFound    = domain.ErrResourceNotFound
 	ErrUnavailable = errors.New("catalog database unavailable")
 )
 
@@ -94,7 +94,7 @@ func readActivities(ctx context.Context, db querier, now time.Time, id, clubID, 
 			a.Course = &CourseRef{ID: *a.CourseID, Title: *courseTitle}
 		}
 		if registrationID != nil {
-			registration := Registration{ID: *registrationID, ActivityID: a.ID, Status: "confirmed", CreatedAt: registeredAt.UTC()}
+			registration := Registration{ID: *registrationID, ActivityID: a.ID, Status: domain.RegistrationConfirmed, CreatedAt: registeredAt.UTC()}
 			if a.CourseID != nil {
 				registration.Via, registration.CourseID = "course", *a.CourseID
 			}

@@ -10,6 +10,17 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+func TestParticipationErrorPreservesCause(t *testing.T) {
+	timeout := participationError("change activity links", context.DeadlineExceeded)
+	if !errors.Is(timeout, context.DeadlineExceeded) || !errors.Is(timeout, service.ErrParticipationUnavailable) {
+		t.Fatalf("timeout must retain its cause and map to unavailable: %v", timeout)
+	}
+	closed := participationError("change course enrollment", domain.ErrEnrollmentClosed)
+	if !errors.Is(closed, domain.ErrEnrollmentClosed) || errors.Is(closed, service.ErrParticipationUnavailable) {
+		t.Fatalf("closed enrollment must retain its cause: %v", closed)
+	}
+}
+
 func TestProfileError(t *testing.T) {
 	for _, test := range []struct {
 		name        string

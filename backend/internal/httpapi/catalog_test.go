@@ -17,7 +17,7 @@ import (
 )
 
 type catalogStub struct {
-	activityActions
+	myCoursesReader
 	calendarReader
 	homeStore
 	list     func(string, string, string) (catalog.Listing, error)
@@ -99,7 +99,7 @@ func TestCatalogHTTP(t *testing.T) {
 			}
 			return []catalog.Activity{}, nil
 		},
-	}, nil, auth.Verifier{})
+	}, nil, nil, auth.Verifier{})
 
 	assertJSON := func(path string, want map[string]any) {
 		t.Helper()
@@ -163,7 +163,7 @@ func TestCatalogHTTPErrors(t *testing.T) {
 		course:  func(string) (catalog.CourseDetail, error) { return catalog.CourseDetail{}, catalog.ErrNotFound },
 		club:    func(string) (catalog.ClubDetail, error) { return catalog.ClubDetail{}, catalog.ErrNotFound },
 		similar: func(string, int) ([]catalog.Activity, error) { return nil, catalog.ErrNotFound },
-	}, nil, auth.Verifier{})
+	}, nil, nil, auth.Verifier{})
 	for _, tc := range []struct {
 		path, header string
 		status       int

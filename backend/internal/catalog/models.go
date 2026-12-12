@@ -24,11 +24,6 @@ type Registration struct {
 	CourseID   string    `json:"courseId,omitempty"`
 }
 
-type SavedActivity struct {
-	ActivityID string    `json:"activityId"`
-	SavedAt    time.Time `json:"savedAt"`
-}
-
 type Viewer struct {
 	Registration *Registration `json:"registration"`
 	Saved        bool          `json:"saved"`
@@ -148,8 +143,8 @@ type CourseDetail struct {
 
 type MyCourse struct {
 	CourseSummary
-	Progress     CourseProgress `json:"progress"`
-	OpenHomework int            `json:"openHomework"`
+	Progress     CourseProgress
+	OpenHomework int
 }
 
 type CourseProgress struct {

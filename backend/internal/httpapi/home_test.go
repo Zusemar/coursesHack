@@ -18,7 +18,7 @@ const (
 )
 
 func TestHomeRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
 	header := signedIdentity(auth.Identity{ID: 1, FirstName: "Тест"}, time.Now())
 	feedback := recommendationsPath + "/meetup/feedback"
 	requireAPIError(t, profileRequest(router, "GET", homePath, "", "", "tma invalid"), 401, "AUTH_INVALID")
@@ -45,7 +45,7 @@ func TestPostgresHome(t *testing.T) {
 	if _, err := pool.Exec(ctx, homeFixture); err != nil {
 		t.Fatal(err)
 	}
-	router := NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), auth.NewVerifier(testBotToken, ""))
+	router := newTestRouter(pool, auth.NewVerifier(testBotToken, ""))
 	alice := signedIdentity(auth.Identity{ID: 2001, FirstName: "Алиса"}, time.Now())
 	bob := signedIdentity(auth.Identity{ID: 2002, FirstName: "Борис"}, time.Now())
 

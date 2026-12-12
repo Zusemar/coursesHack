@@ -6,11 +6,26 @@ import (
 )
 
 var (
+	ErrResourceNotFound     = errors.New("catalog resource not found")
 	ErrExternal             = errors.New("external activity")
 	ErrRegistrationDisabled = errors.New("direct registration disabled")
 	ErrRegistrationClosed   = errors.New("registration closed")
 	ErrRegistrationFull     = errors.New("registration full")
+	ErrEnrollmentClosed     = errors.New("enrollment closed")
 )
+
+const RegistrationConfirmed = "confirmed"
+
+type DirectRegistration struct {
+	ID         string
+	ActivityID string
+	CreatedAt  time.Time
+}
+
+type SavedActivity struct {
+	ActivityID string
+	SavedAt    time.Time
+}
 
 // DirectRegistrationRules describes the policy for a new direct registration.
 type DirectRegistrationRules struct {

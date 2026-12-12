@@ -1,22 +1,27 @@
-package catalog
+package postgres
 
 import (
 	"context"
 	"errors"
 	"time"
 
-	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
-	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var ErrEnrollmentClosed = errors.New("enrollment closed")
+type ParticipationRepository struct {
+	db *pgxpool.Pool
+}
 
-func (s *Store) Register(ctx context.Context, user auth.Identity, id string) (Registration, bool, error) {
-	registration := Registration{ActivityID: id, Status: "confirmed"}
+func NewParticipationRepository(db *pgxpool.Pool) *ParticipationRepository {
+	return &ParticipationRepository{db: db}
+}
+
+func (r *ParticipationRepository) Register(ctx context.Context, user domain.ProfileIdentity, id string) (domain.DirectRegistration, bool, error) {
+	registration := domain.DirectRegistration{ActivityID: id}
 	created := false
-	err := s.withActivity(ctx, id, func(tx pgx.Tx, rules domain.DirectRegistrationRules) error {
+	err := WithPublishedActivityLock(ctx, r.db, id, func(tx pgx.Tx, rules domain.DirectRegistrationRules) error {
 		err := tx.QueryRow(ctx, `
 			SELECT id::text, created_at FROM registrations
 			WHERE user_id = $1 AND activity_id = $2
@@ -25,7 +30,7 @@ func (s *Store) Register(ctx context.Context, user auth.Identity, id string) (Re
 			return err
 		}
 
-		if err := postgres.UpsertUser(ctx, tx, domain.ProfileIdentity(user)); err != nil {
+		if err := UpsertUser(ctx, tx, user); err != nil {
 			return err
 		}
 
@@ -50,28 +55,28 @@ func (s *Store) Register(ctx context.Context, user auth.Identity, id string) (Re
 			RETURNING id::text, created_at
 		`, user.ID, id, now).Scan(&registration.ID, &registration.CreatedAt)
 	})
-	registration.CreatedAt = registration.CreatedAt.UTC()
-	return registration, created, err
+	return registration, created, participationError("change activity links", err)
 }
 
-func (s *Store) CancelRegistration(ctx context.Context, user auth.Identity, id string) error {
-	return s.withActivity(ctx, id, func(tx pgx.Tx, _ domain.DirectRegistrationRules) error {
-		_, err := tx.Exec(ctx, "DELETE FROM registrations WHERE user_id = $1 AND activity_id = $2", user.ID, id)
+func (r *ParticipationRepository) CancelRegistration(ctx context.Context, userID int64, id string) error {
+	err := WithPublishedActivityLock(ctx, r.db, id, func(tx pgx.Tx, _ domain.DirectRegistrationRules) error {
+		_, err := tx.Exec(ctx, "DELETE FROM registrations WHERE user_id = $1 AND activity_id = $2", userID, id)
 		return err
 	})
+	return participationError("change activity links", err)
 }
 
-func (s *Store) SaveActivity(ctx context.Context, user auth.Identity, id string) (SavedActivity, bool, error) {
-	saved := SavedActivity{ActivityID: id}
+func (r *ParticipationRepository) SaveActivity(ctx context.Context, user domain.ProfileIdentity, id string) (domain.SavedActivity, bool, error) {
+	saved := domain.SavedActivity{ActivityID: id}
 	created := false
-	err := s.withActivity(ctx, id, func(tx pgx.Tx, _ domain.DirectRegistrationRules) error {
+	err := WithPublishedActivityLock(ctx, r.db, id, func(tx pgx.Tx, _ domain.DirectRegistrationRules) error {
 		err := tx.QueryRow(ctx, `
 			SELECT saved_at FROM saved_activities WHERE user_id = $1 AND activity_id = $2
 		`, user.ID, id).Scan(&saved.SavedAt)
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if err := postgres.UpsertUser(ctx, tx, domain.ProfileIdentity(user)); err != nil {
+		if err := UpsertUser(ctx, tx, user); err != nil {
 			return err
 		}
 		created = true
@@ -79,20 +84,20 @@ func (s *Store) SaveActivity(ctx context.Context, user auth.Identity, id string)
 			INSERT INTO saved_activities (user_id, activity_id) VALUES ($1, $2) RETURNING saved_at
 		`, user.ID, id).Scan(&saved.SavedAt)
 	})
-	saved.SavedAt = saved.SavedAt.UTC()
-	return saved, created, err
+	return saved, created, participationError("change activity links", err)
 }
 
-func (s *Store) RemoveSavedActivity(ctx context.Context, user auth.Identity, id string) error {
-	return s.withActivity(ctx, id, func(tx pgx.Tx, _ domain.DirectRegistrationRules) error {
-		_, err := tx.Exec(ctx, "DELETE FROM saved_activities WHERE user_id = $1 AND activity_id = $2", user.ID, id)
+func (r *ParticipationRepository) RemoveSavedActivity(ctx context.Context, userID int64, id string) error {
+	err := WithPublishedActivityLock(ctx, r.db, id, func(tx pgx.Tx, _ domain.DirectRegistrationRules) error {
+		_, err := tx.Exec(ctx, "DELETE FROM saved_activities WHERE user_id = $1 AND activity_id = $2", userID, id)
 		return err
 	})
+	return participationError("change activity links", err)
 }
 
-// Mutations for a card take the same row lock before reading or changing links.
-func (s *Store) withActivity(ctx context.Context, id string, change func(pgx.Tx, domain.DirectRegistrationRules) error) error {
-	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+// WithPublishedActivityLock serializes personal link mutations for one activity.
+func WithPublishedActivityLock(ctx context.Context, db *pgxpool.Pool, id string, change func(pgx.Tx, domain.DirectRegistrationRules) error) error {
+	return pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		var published *time.Time
 		var rules domain.DirectRegistrationRules
 		err := tx.QueryRow(ctx, `
@@ -100,28 +105,24 @@ func (s *Store) withActivity(ctx context.Context, id string, change func(pgx.Tx,
 			FROM activities WHERE id = $1 FOR NO KEY UPDATE
 		`, id).Scan(&published, &rules.External, &rules.Enabled, &rules.CourseLesson, &rules.Deadline, &rules.Capacity)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (published == nil || published.After(time.Now()))) {
-			return ErrNotFound
+			return domain.ErrResourceNotFound
 		}
 		if err != nil {
 			return err
 		}
 		return change(tx, rules)
 	})
-	if err != nil {
-		return databaseError("change activity links", err)
-	}
-	return nil
 }
 
-func (s *Store) SetEnrollment(ctx context.Context, user auth.Identity, id string, enroll bool) error {
-	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+func (r *ParticipationRepository) SetEnrollment(ctx context.Context, user domain.ProfileIdentity, id string, enroll bool) error {
+	err := pgx.BeginTxFunc(ctx, r.db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		var published *time.Time
 		var open bool
 		err := tx.QueryRow(ctx, `
 			SELECT published_at, enrollment_open FROM courses WHERE id = $1 FOR NO KEY UPDATE
 		`, id).Scan(&published, &open)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (published == nil || published.After(time.Now()))) {
-			return ErrNotFound
+			return domain.ErrResourceNotFound
 		}
 		if err != nil {
 			return err
@@ -138,16 +139,13 @@ func (s *Store) SetEnrollment(ctx context.Context, user auth.Identity, id string
 			return err
 		}
 		if !open {
-			return ErrEnrollmentClosed
+			return domain.ErrEnrollmentClosed
 		}
-		if err := postgres.UpsertUser(ctx, tx, domain.ProfileIdentity(user)); err != nil {
+		if err := UpsertUser(ctx, tx, user); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, "INSERT INTO course_enrollments (user_id, course_id) VALUES ($1, $2)", user.ID, id)
 		return err
 	})
-	if err != nil {
-		return databaseError("change course enrollment", err)
-	}
-	return nil
+	return participationError("change course enrollment", err)
 }

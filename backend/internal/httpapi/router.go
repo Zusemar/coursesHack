@@ -15,12 +15,12 @@ const healthTimeout = time.Second
 
 type catalogStore interface {
 	catalogReader
-	activityActions
+	myCoursesReader
 	calendarReader
 	homeStore
 }
 
-func NewRouter(ping func(context.Context) error, catalog catalogStore, profiles profileService, verifier auth.Verifier) http.Handler {
+func NewRouter(ping func(context.Context) error, catalog catalogStore, profiles profileService, participation participationActions, verifier auth.Verifier) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +46,7 @@ func NewRouter(ping func(context.Context) error, catalog catalogStore, profiles 
 	mountCatalog(public, catalog)
 	mountProfile(router, verifier, profiles)
 	personal := router.With(authorize(verifier, true))
-	mountActivityActions(personal, catalog)
+	mountActivityActions(personal, participation, catalog)
 	mountCalendar(personal, catalog)
 	mountHome(public, personal, catalog)
 	return router
