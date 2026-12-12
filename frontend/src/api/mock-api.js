@@ -203,7 +203,7 @@ export async function getHome() {
     featured,
     services: data.services,
     newEvents,
-    recommendations: recommend(state).slice(0, 6),
+    recommendations: recommend(state, { limit: 6 }),
     // Все курсы ITAM Education, сначала с открытым набором: интересы влияют только на подборку, не на то, что видно.
     courses: edu.courses.map(course => viewCourse(course, state)).sort((x, y) => Number(y.enrollmentOpen) - Number(x.enrollmentOpen)),
     homework: openHomework(state).slice(0, 2),
@@ -476,44 +476,84 @@ export function getStats({ period = 'semester' } = {}) {
 }
 
 // ---------- Рекомендации (specs/recommendations.md) ----------
-// Простое правило без ML: интересы + история посещений + сроки + популярность − скрытое.
-// У каждой карточки есть причины, первая — самая весомая. Бэкенд может отдавать тот же формат.
+// Правило без ML, то же, что на сервере (backend/internal/service/recommendations.go):
+// интересы через словарь + история + сроки + популярность − скрытые темы, затем разнообразие тем
+// и запасная подборка. У каждой карточки есть причины, первая — самая весомая.
+// Только в моке: причина «Для студентов института» (институтские ограничения не подтверждены).
 
-function recommend(state, { exclude = [] } = {}) {
-  const interests = state.interests.map(normalize);
+const REC = { interest: 3, extraInterest: 0.5, historyCap: 2, hiddenTopic: 1.5, maxPerTopic: 2, exploreMinLimit: 4 };
+const round2 = value => Math.round(value * 100) / 100;
+
+// Лучшее совпадение каждого интереса с тегами карточки, сильнейшие первыми.
+function matchInterests(interests, tags) {
+  return interests
+    .map(label => {
+      const dictionary = { [normalize(label)]: 1, ...data.interestTags[label] };
+      const weight = Math.max(0, ...Object.entries(dictionary).filter(([tag]) => tags.includes(normalize(tag))).map(([, w]) => w));
+      return { label, weight };
+    })
+    .filter(match => match.weight > 0)
+    .sort((a, b) => b.weight - a.weight);
+}
+
+function recommend(state, { exclude = [], limit = Infinity } = {}) {
   const attended = data.history.filter(item => item.attended).slice().reverse();
   const hiddenTopics = state.hidden.map(id => data.activities.find(item => item.id === id)?.topic).filter(Boolean);
-  const coldStart = !interests.length && !attended.length;
+  const personal = state.interests.length > 0 || attended.length > 0;
+  const byScore = (a, b) => b.score - a.score;
+  const relevant = [];
+  const others = [];
 
-  return data.activities
+  data.activities
     .filter(item => !item.hiddenInCatalog && isUpcoming(item))
     .filter(item => !registrationFor(item, state))
     .filter(item => !state.hidden.includes(item.id) && !exclude.includes(item.id))
     .filter(item => !['closed', 'unknown'].includes(accessOf(item, state).status))
-    .map(item => {
+    .forEach(item => {
       const tags = [normalize(item.topic), ...item.tags.map(normalize)];
-      const reasons = [];
-      const interest = state.interests.find(value => tags.includes(normalize(value)));
-      if (interest) reasons.push({ type: 'interest', weight: 3, text: `Вы выбрали интерес «${interest}»` });
+      const reasons = matchInterests(state.interests, tags).map((match, i) => ({
+        type: 'interest',
+        weight: round2(REC.interest * match.weight * (i ? REC.extraInterest : 1)),
+        text: match.weight < 1 ? `Близко к интересу «${match.label}»` : `Вы выбрали интерес «${match.label}»`,
+      }));
       if (state.fromMisis && item.institutes?.includes(state.institute)) reasons.push({ type: 'institute', weight: 2, text: `Для студентов ${instituteById(state.institute).short}` });
-      const seen = attended.find(past => past.tags.some(tag => tags.includes(normalize(tag))) || normalize(past.topic) === normalize(item.topic));
-      if (seen) reasons.push({ type: 'history', weight: 2, text: `Вы были на «${seen.title}»` });
+      const seen = attended.filter(past => past.tags.some(tag => tags.includes(normalize(tag))) || normalize(past.topic) === normalize(item.topic));
+      if (seen.length) reasons.push({ type: 'history', weight: Math.min(REC.historyCap, seen.length * 1.5), text: `Вы были на «${seen[0].title}»` });
+      const isRelevant = reasons.length > 0;
       const days = item.deadline ? diffDays(dayKey(item.deadline), todayKey()) : null;
       if (days !== null && days >= 0 && days <= 7) reasons.push({ type: 'deadline', weight: 1.2, text: `Заявки до ${shortDate(item.deadline)}` });
       const startsIn = item.session ? (new Date(item.session.startsAt) - now()) / DAY_MS : null;
       if (startsIn !== null && startsIn >= 0 && startsIn <= 7) reasons.push({ type: 'soon', weight: 0.6, text: 'Уже на этой неделе' });
-      if (item.popularity >= 0.85) reasons.push({ type: 'popular', weight: 0.5 + (coldStart ? 1 : 0), text: 'Популярно у участников ITAM' });
-      const penalty = hiddenTopics.filter(topic => topic === item.topic).length * 1.5;
-      const score = reasons.reduce((sum, reason) => sum + reason.weight, 0) + item.popularity * 0.5 - penalty;
-      return { activity: viewActivity(item, state), score: Math.round(score * 100) / 100, reasons: reasons.sort((a, b) => b.weight - a.weight) };
-    })
-    .filter(item => item.reasons.length && item.score > 0.8)
-    .sort((a, b) => b.score - a.score);
+      if (item.popularity >= 0.85) reasons.push({ type: 'popular', weight: 0.5, text: 'Популярно у участников ITAM' });
+      if (!reasons.length) reasons.push(personal
+        ? { type: 'explore', weight: 0.1, text: 'Новое направление для вас' }
+        : { type: 'soon', weight: 0.1, text: 'Предстоящее событие' });
+      const penalty = hiddenTopics.filter(topic => topic === item.topic).length * REC.hiddenTopic;
+      const score = round2(reasons.reduce((sum, reason) => sum + reason.weight, 0) + (item.popularity ?? 0) * 0.5 - penalty);
+      if (score <= 0) return;
+      const rec = { activity: viewActivity(item, state), score, reasons: reasons.sort((a, b) => b.weight - a.weight) };
+      (isRelevant ? relevant : others).push(rec);
+    });
+
+  // Не больше двух карточек одной темы впереди остальных.
+  const counts = {};
+  const deferred = [];
+  const diverse = [];
+  for (const rec of relevant.sort(byScore)) {
+    const topic = normalize(rec.activity.topic);
+    if (topic && (counts[topic] ?? 0) >= REC.maxPerTopic) { deferred.push(rec); continue; }
+    counts[topic] = (counts[topic] ?? 0) + 1;
+    diverse.push(rec);
+  }
+  const result = [...diverse, ...deferred, ...others.sort(byScore)];
+  // Если совпадения заняли всю подборку, последнее место — новому направлению.
+  if (personal && limit >= REC.exploreMinLimit && relevant.length >= limit && others.length) result[limit - 1] = others[0];
+  return result.slice(0, limit);
 }
 
 // GET /api/me/recommendations?limit=
 export function getRecommendations({ limit = 6 } = {}) {
-  return ok(recommend(load()).slice(0, limit));
+  return ok(recommend(load(), { limit }));
 }
 
 // GET /api/activities/:id/similar — похожее по тегам, без учёта профиля.

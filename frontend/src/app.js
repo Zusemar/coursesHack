@@ -202,7 +202,7 @@ function courseCard(item) {
 
 // ---------- Рекомендации ----------
 
-const REASON_ICON = { interest: 'sparkle', institute: 'home', history: 'check', deadline: 'flag', soon: 'clock', popular: 'users' };
+const REASON_ICON = { interest: 'sparkle', institute: 'home', history: 'check', deadline: 'flag', soon: 'clock', popular: 'users', explore: 'sparkle' };
 const recCache = new Map();
 
 function recCard(rec) {
