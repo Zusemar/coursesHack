@@ -102,7 +102,12 @@ func withPublishedActivityLock(ctx context.Context, db *pgxpool.Pool, id string,
 		var rules domain.DirectRegistrationRules
 		err := tx.QueryRow(ctx, `
 			SELECT published_at, external, registration_enabled, course_id IS NOT NULL, deadline_at, capacity
-			FROM activities WHERE id = $1 FOR NO KEY UPDATE
+			FROM activities a
+			WHERE a.id=$1 AND NOT EXISTS (
+				SELECT 1 FROM external_imports x
+				JOIN internship_lifecycle l USING(source,external_id)
+				WHERE x.activity_id=a.id AND NOT internship_visible(l,now())
+			) FOR NO KEY UPDATE
 		`, id).Scan(&published, &rules.External, &rules.Enabled, &rules.CourseLesson, &rules.Deadline, &rules.Capacity)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (published == nil || published.After(time.Now()))) {
 			return domain.ErrResourceNotFound

@@ -1,6 +1,15 @@
 const TZ = 'Europe/Moscow';
 const fmt = options => new Intl.DateTimeFormat('ru-RU', { timeZone: TZ, ...options });
 const dayLong = fmt({ day: 'numeric', month: 'long' });
+const calendarDay = fmt({ day: 'numeric', month: 'long', year: 'numeric' });
+export const calendarDate = key => calendarDay.format(new Date(keyToIso(key)));
+
+export function internshipTerm({ deadline, deadlineOn, startsOn }) {
+  if (deadline || deadlineOn) return `Заявки до ${shortDate(deadline || keyToIso(deadlineOn))}`;
+  if (startsOn) return `Старт ${shortDate(keyToIso(startsOn))}`;
+  return 'Срок подачи не указан';
+}
+
 const dayShort = fmt({ day: 'numeric', month: 'short' });
 const weekday = fmt({ weekday: 'short' });
 const weekdayFull = fmt({ weekday: 'long' });

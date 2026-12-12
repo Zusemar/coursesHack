@@ -32,7 +32,7 @@ func main() {
 	}
 }
 
-const usage = "usage: itam-api [migrate|seed-catalog|notify-preview|notify-once|import-events -source NAME FILE]"
+const usage = "usage: itam-api [expire-internships|migrate|seed-catalog|notify-preview|notify-once|import-events -source NAME FILE]"
 
 func run(ctx context.Context, args []string) error {
 	command := ""
@@ -43,7 +43,7 @@ func run(ctx context.Context, args []string) error {
 	case command == "import-events":
 	case len(args) > 1:
 		return errors.New(usage)
-	case command == "", command == "migrate", command == "seed-catalog", command == "notify-preview", command == "notify-once":
+	case command == "expire-internships", command == "", command == "migrate", command == "seed-catalog", command == "notify-preview", command == "notify-once":
 	default:
 		return errors.New(usage)
 	}
@@ -53,6 +53,17 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	switch command {
+	case "expire-internships":
+		pool, err := pgxpool.NewWithConfig(ctx, cfg.Database)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+		n, err := postgres.NewExternalImportRepository(pool).ExpireInternships(ctx, time.Now())
+		if err == nil {
+			fmt.Printf("unpublished %d internships\n", n)
+		}
+		return err
 	case "migrate":
 		return migrations.Up(ctx, cfg.Database.ConnConfig)
 	case "seed-catalog":
@@ -133,9 +144,13 @@ func runImport(ctx context.Context, cfg config.Config, args []string) error {
 	source := flags.String("source", "", "source name shown on the card, required")
 	format := flags.String("format", "", "ics or json; by default from the file extension")
 	kind := flags.String("kind", "meetup", "default kind: hackathon, meetup or internship")
+	reopen := flags.String("reopen-id", "", "explicitly approve one newer dated intake with -publish")
 	publish := flags.Bool("publish", false, "publish new cards immediately")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *reopen != "" && !*publish {
+		return errors.New("-reopen-id requires -publish")
 	}
 	if flags.NArg() != 1 || *source == "" {
 		return errors.New("usage: itam-api import-events -source NAME [-format ics|json] [-kind meetup] [-publish] FILE")
@@ -168,7 +183,7 @@ func runImport(ctx context.Context, cfg config.Config, args []string) error {
 	}
 	defer pool.Close()
 	results, err := service.NewExternalImporter(postgres.NewExternalImportRepository(pool)).Import(ctx, events, service.ImportOptions{
-		Source: *source, DefaultKind: *kind, Publish: *publish, Now: time.Now(),
+		ReopenID: *reopen, Source: *source, DefaultKind: *kind, Publish: *publish, Now: time.Now(),
 	})
 	counts := map[service.ImportOutcome]int{}
 	for _, r := range results {
@@ -179,9 +194,9 @@ func runImport(ctx context.Context, cfg config.Config, args []string) error {
 		}
 		fmt.Println(line)
 	}
-	fmt.Printf("created %d, updated %d, unchanged %d, duplicates %d, rejected %d\n",
+	fmt.Printf("created %d, updated %d, unchanged %d, duplicates %d, rejected %d, withdrawn %d\n",
 		counts[service.ImportCreated], counts[service.ImportUpdated], counts[service.ImportUnchanged],
-		counts[service.ImportDuplicate], counts[service.ImportRejected])
+		counts[service.ImportDuplicate], counts[service.ImportRejected], counts[service.ImportWithdrawn])
 	if !*publish && counts[service.ImportCreated] > 0 {
 		fmt.Println("new cards are unpublished; rerun with -publish after review")
 	}

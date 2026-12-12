@@ -46,6 +46,7 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
 		SELECT a.id, a.kind, a.title, a.description, a.level, a.topic, a.audience,
 		       a.tags, a.eyebrow, a.series, a.poster_number, a.art, a.color, a.organizer,
 		       a.external, a.external_url, a.source_name, a.club_id, a.deadline_at,
+			   to_char(l.deadline_on,'YYYY-MM-DD'), to_char(l.starts_on,'YYYY-MM-DD'),
 		       a.team_size, a.format, a.start_label, a.is_demo, a.hidden_in_catalog,
 		       c.id, c.title, CASE WHEN c.id IS NOT NULL THEN a.lesson_number END,
 		       COALESCE(schedule.sessions, '[]'::jsonb),
@@ -54,6 +55,8 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
 		       CASE WHEN a.course_id IS NULL THEN r.created_at ELSE e.created_at END,
 		       saved.user_id IS NOT NULL, COALESCE(seats.used, 0)
 		FROM activities a
+		LEFT JOIN external_imports x ON x.activity_id=a.id
+		LEFT JOIN internship_lifecycle l ON l.source=x.source AND l.external_id=x.external_id
 		LEFT JOIN courses c ON c.id = a.course_id AND c.published_at <= $1 AND c.is_demo = a.is_demo
 		LEFT JOIN registrations r ON r.activity_id = a.id AND r.user_id = $5
 		LEFT JOIN saved_activities saved ON saved.activity_id = a.id AND saved.user_id = $5
@@ -68,7 +71,7 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
 		    ) ORDER BY starts_at, id) AS sessions
 		    FROM activity_sessions WHERE activity_id = a.id
 		) schedule ON true
-		WHERE a.published_at <= $1 AND ($2 = '' OR a.id = $2) AND ($3 = '' OR a.club_id = $3)
+		WHERE a.published_at <= $1 AND internship_visible(l,$1) AND ($2 = '' OR a.id = $2) AND ($3 = '' OR a.club_id = $3)
 		    AND ($4 = '' OR c.id = $4) AND (NOT $6 OR e.user_id IS NOT NULL)
 	`, now, filter.id, filter.clubID, filter.courseID, viewerID, filter.enrolledOnly)
 	if err != nil {
@@ -83,7 +86,7 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
 		a := &record.Activity
 		err := row.Scan(&a.ID, &a.Kind, &a.Title, &a.Description, &a.Level, &a.Topic, &a.Audience,
 			&a.Tags, &a.Eyebrow, &a.Series, &a.Number, &a.Art, &a.Color, &a.Organizer,
-			&a.External, &a.ExternalURL, &a.SourceName, &a.ClubID, &a.Deadline,
+			&a.External, &a.ExternalURL, &a.SourceName, &a.ClubID, &a.Deadline, &a.DeadlineOn, &a.StartsOn,
 			&a.TeamSize, &a.Format, &a.StartLabel, &a.IsDemo, &record.Hidden,
 			&a.CourseID, &courseTitle, &a.LessonNumber, &sessions,
 			&record.Rules.Enabled, &record.Rules.CourseLesson, &record.Rules.Capacity,
