@@ -25,6 +25,7 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+    restart: unless-stopped
 
   migrate:
     <<: *app
@@ -55,6 +56,29 @@ services:
       retries: 3
       start_period: 5s
     stop_grace_period: 15s
+    restart: unless-stopped
+
+  # HTTPS entry point for a public demo: docker compose --profile web up -d
+  web:
+    image: caddy:2-alpine
+    profiles: ["web"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./frontend:/srv:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   postgres-data:
+  caddy-data:
+  caddy-config:

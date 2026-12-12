@@ -189,6 +189,8 @@ curl -fsS 'http://127.0.0.1:8080/api/activities/design-practice/similar?limit=3'
 - [Реализованный HTTP API и предложения к согласованию](docs/API.md)
 - [Архитектура backend и регрессионные проверки](docs/ARCHITECTURE.md)
 - [Текущая схема PostgreSQL](docs/DATABASE.md)
+- [Деплой публичного HTTPS-демо](docs/DEPLOY.md)
+- [Прогресс Claude: сделанное, решения, блокеры](docs/plans/claude-progress.md)
 - [Приоритеты защиты, серверные задачи и решения команды](docs/plans/api-sync.md)
 - [История frontend и задачи интеграции с маршрутами](docs/plans/frontend-integration.md)
 - [План Registration, Enrollment & Plans](docs/plans/registration.md)

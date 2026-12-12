@@ -22,6 +22,9 @@ backend/
 │   │   ├── profile.go
 │   │   ├── registration.go
 │   │   └── registration_test.go
+│   ├── importer/
+│   │   ├── importer.go
+│   │   └── importer_test.go
 │   ├── httpapi/
 │   │   ├── auth.go
 │   │   ├── calendar.go
@@ -30,7 +33,10 @@ backend/
 │   │   ├── catalog_response.go
 │   │   ├── catalog_test.go
 │   │   ├── home.go
+│   │   ├── external_import_test.go
 │   │   ├── home_test.go
+│   │   ├── notifications.go
+│   │   ├── notifications_test.go
 │   │   ├── profile.go
 │   │   ├── profile_response.go
 │   │   ├── profile_test.go
@@ -41,6 +47,8 @@ backend/
 │   │   ├── response.go
 │   │   ├── router.go
 │   │   ├── router_test.go
+│   │   ├── stats.go
+│   │   ├── stats_test.go
 │   │   └── student_feed_response.go
 │   ├── repository/
 │   │   └── postgres/
@@ -50,22 +58,34 @@ backend/
 │   │       ├── demo.sql
 │   │       ├── errors.go
 │   │       ├── errors_test.go
+│   │       ├── external_import.go
+│   │       ├── notifications.go
 │   │       ├── participation.go
 │   │       ├── profile.go
+│   │       ├── stats.go
 │   │       └── student_feed.go
-│   └── service/
-│       ├── authentication.go
-│       ├── authentication_test.go
-│       ├── calendar.go
-│       ├── catalog.go
-│       ├── catalog_models.go
-│       ├── courses.go
-│       ├── home.go
-│       ├── participation.go
-│       ├── profile.go
-│       ├── recommendations.go
-│       ├── recommendations_test.go
-│       └── student_feed.go
+│   ├── service/
+│   │   ├── authentication.go
+│   │   ├── authentication_test.go
+│   │   ├── calendar.go
+│   │   ├── catalog.go
+│   │   ├── catalog_models.go
+│   │   ├── courses.go
+│   │   ├── external_import.go
+│   │   ├── external_import_test.go
+│   │   ├── home.go
+│   │   ├── notifications.go
+│   │   ├── notifications_test.go
+│   │   ├── participation.go
+│   │   ├── profile.go
+│   │   ├── recommendations.go
+│   │   ├── recommendations_test.go
+│   │   ├── stats.go
+│   │   ├── stats_test.go
+│   │   └── student_feed.go
+│   └── telegram/
+│       ├── bot.go
+│       └── bot_test.go
 ├── migrations/
 │   ├── 00001_baseline.sql
 │   ├── 00002_catalog.sql
@@ -75,6 +95,8 @@ backend/
 │   ├── 00006_hidden_recommendations.sql
 │   ├── 00007_onboarding.sql
 │   ├── 00008_institutes_education.sql
+│   ├── 00009_notifications.sql
+│   ├── 00010_external_imports.sql
 │   └── migrations.go
 ├── .dockerignore
 ├── Dockerfile
@@ -100,6 +122,10 @@ flowchart LR
     Auth --> Domain
     PG --> Domain
     PG --> Service
+    Main --> Telegram["telegram"]
+    Main --> Importer["importer"]
+    Telegram --> Service
+    Importer --> Service
     Config --> Driver["pgx"]
     Main --> Driver
     Migrations --> Driver
@@ -115,7 +141,9 @@ flowchart LR
 | `domain` | Сущности, идентичность, продуктовые ошибки, доступность регистрации и выбор ближайшей сессии. |
 | `service` | Сценарии профиля и участия, подборки каталога, курсы, календарь, рекомендации и выбор способа авторизации. Сервис определяет порты хранения и проверки учётных данных. |
 | `auth` | Проверка Telegram initData и локального токена, преобразование подписанных данных в `domain.Identity`. Пределы Telegram-входа — 24 часа давности и до минуты опережения. |
-| `repository/postgres` | Ввод-вывод PostgreSQL, сканирование результатов, классификация pgx-ошибок, блокировки и снимки. |
+| `repository/postgres` | Ввод-вывод PostgreSQL, сканирование результатов, классификация pgx-ошибок, блокировки и снимки. Очередь уведомлений и импорт внешних событий. |
+| `telegram` | Отправка сообщений через Bot API, классификация ответов Telegram без раскрытия токена. |
+| `importer` | Разбор iCalendar и JSON-фидов внешних событий в `service.RawEvent`. |
 | `httpapi` | Группы публичных и защищённых маршрутов, middleware, идентичность в контексте запроса, валидация, DTO и преобразование ошибок в HTTP. |
 | `config`, `migrations`, точка входа | Переменные окружения, миграции, DI, healthcheck, запуск и завершение процесса. |
 

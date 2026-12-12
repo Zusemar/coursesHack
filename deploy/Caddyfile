@@ -1,0 +1,24 @@
+# HTTPS for the Mini App: static frontend and /api on one origin.
+# SITE_ADDRESS is the public domain; Caddy obtains a Let's Encrypt certificate for it.
+{$SITE_ADDRESS} {
+	encode gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	# No X-Frame-Options or frame-ancestors: Telegram Web opens Mini Apps in an iframe.
+
+	@api path /api/* /health
+	handle @api {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		root * /srv
+		@private path /server.mjs /package.json /README.md /src/api/*.test.js
+		respond @private 404
+		file_server
+	}
+}

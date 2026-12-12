@@ -60,7 +60,26 @@
 - Тесты: `TestParseICS`, `TestParseJSON`, `TestNormalizeExternalEvent`, `TestPostgresExternalImport` — PASS.
 - Решения команды: какие источники разрешены, кто проверяет и публикует, как часто запускать.
 
-### 5. Подготовка к деплою — не начато
+### 5. Подготовка к деплою — сделано (без запуска Docker)
+
+- Проверено по коду: многоступенчатый Dockerfile (статический бинарник, непривилегированный пользователь, tzdata внутри), миграции отдельным сервисом, `/health` с проверкой PostgreSQL, graceful shutdown (HTTP 10 с, воркер уведомлений останавливается до закрытия пула), отказ dev-входа в production, секреты только из окружения, порты БД и API только на 127.0.0.1.
+- Добавлено: `deploy/Caddyfile` и сервис `web` (Caddy, HTTPS Let's Encrypt, один origin для фронта и `/api`) под профилем `web`, поэтому обычный `docker compose up` не изменился. Также `restart: unless-stopped` для db и api, переменные уведомлений и `SITE_ADDRESS` в compose и `.env.example`, инструкция [DEPLOY.md](../DEPLOY.md) с чек-листом приёмки.
+- Не проверено: Docker на машине агента отсутствует, `docker compose up` и Caddy не запускались. Публичный деплой и настройки BotFather не выполнялись — это решение владельцев.
+
+## Обнаруженные проблемы и исправления
+
+- `#/stats` отсутствовал в `HTTP_SCREENS` и в HTTP-режиме перебрасывал на главную. Исправлено.
+- `FinishDelivery`: неявный тип параметров в `CASE` давал ошибку PostgreSQL 42804. Исправлено явными приведениями, покрыто интеграционным тестом.
+- Advisory-lock импорта: NUL в ключе давал ошибку кодировки. Исправлено.
+- Родовые формы в текстах («ты записан», «ты выбирал») заменены нейтральными.
+
+## Оставшиеся задачи и решения команды
+
+- Race-прогон: `go test -race -count=1 ./...` в Linux или Docker. Здесь нет cgo и gcc.
+- Проверить `docker compose --profile web up` на сервере, пройти чек-лист DEPLOY.md на двух реальных Telegram-аккаунтах, проверить доставку уведомлений с боевым токеном.
+- Выбрать разрешённые источники внешних событий и ответственного за публикацию импортированных карточек.
+- Подтвердить границы семестра для Wrapped (сейчас 1 сентября и 1 февраля).
+- В `frontend/src/app.js` остаётся мёртвый код старой почасовой сетки расписания (`grid`, `layoutDay`, `evClass`, `evTag`). Не трогал, это не входило в задачу.
 
 ## Заблокировано (не реализуется без решений команды)
 
@@ -70,9 +89,12 @@
 
 - `747a2f1` feat: add personal Wrapped stats API and screen
 - `8b51559` feat: add Telegram notifications for schedule, deadlines and new events
+- `7eae672` feat: import external events from iCalendar and JSON files
+- (этот коммит) chore: prepare HTTPS deployment with Caddy and document it
 
 ## Команды
 
 - Unit и интеграционные тесты: см. «Окружение проверок».
 - Frontend: `cd frontend; node --test`.
+- E2E в браузере: бэкенд с локальным тестовым `TELEGRAM_BOT_TOKEN` и `NOTIFICATIONS=off`, прокси `ITAM_API_UPSTREAM=http://127.0.0.1:8080 node server.mjs 5174`. Headless Chrome по CDP подставляет `window.Telegram` с initData, подписанным тем же токеном. Объект нужно заморозить, иначе SDK telegram-web-app.js его перезапишет. Скрипт хранится вне репозитория.
 - Проверка gofmt без CRLF (Git Bash, из `backend`): `for f in $(git ls-files '*.go') $(git ls-files -o --exclude-standard '*.go'); do tr -d '\r' < $f | gofmt -l 2>&1 | sed "s|<standard input>|$f|"; done`.
