@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/profile"
@@ -22,6 +23,26 @@ type profileStore interface {
 	Me(context.Context, auth.Identity) (profile.User, error)
 	Options(context.Context) ([]string, error)
 	SetInterests(context.Context, auth.Identity, []string) ([]string, error)
+	StartOnboardingInterests(context.Context, auth.Identity) (profile.User, error)
+	CompleteOnboarding(context.Context, auth.Identity, []string, profile.Education) (profile.User, error)
+	SetEducation(context.Context, auth.Identity, profile.Education) (profile.User, error)
+}
+
+type educationRequest struct {
+	FromMisis  *bool  `json:"fromMisis"`
+	University string `json:"university"`
+}
+
+func (body educationRequest) education(w http.ResponseWriter) (profile.Education, bool) {
+	university := strings.TrimSpace(body.University)
+	if body.FromMisis == nil || strings.ContainsRune(university, 0) || utf8.RuneCountInString(university) > 120 {
+		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Укажите, учитесь ли вы в МИСИС, и название вуза до 120 символов")
+		return profile.Education{}, false
+	}
+	if *body.FromMisis {
+		university = ""
+	}
+	return profile.Education{FromMisis: *body.FromMisis, University: university}, true
 }
 
 func mountProfile(router chi.Router, verifier auth.Verifier, store profileStore) {
@@ -42,27 +63,11 @@ func mountProfile(router chi.Router, verifier auth.Verifier, store profileStore)
 		writeProfileResult(w, user, err)
 	})
 	protected.Put("/api/me/interests", func(w http.ResponseWriter, r *http.Request) {
-		contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || contentType != "application/json" {
-			writeAPIError(w, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "Отправьте данные как application/json")
-			return
-		}
-
 		var body struct {
 			Interests []string `json:"interests"`
 		}
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&body); err != nil || body.Interests == nil || len(body.Interests) > 20 ||
-			decoder.Decode(new(json.RawMessage)) != io.EOF {
-			writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Укажите массив из 0–20 интересов")
+		if !decodeProfileJSON(w, r, &body) || !validateInterests(w, body.Interests) {
 			return
-		}
-		for _, label := range body.Interests {
-			if label == "" || strings.ContainsRune(label, 0) {
-				writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Выберите значения из справочника интересов")
-				return
-			}
 		}
 
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -71,6 +76,93 @@ func mountProfile(router chi.Router, verifier auth.Verifier, store profileStore)
 		saved, err := store.SetInterests(ctx, auth.FromContext(ctx), body.Interests)
 		writeProfileResult(w, saved, err)
 	})
+	protected.Put("/api/me/onboarding/step", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Step string `json:"step"`
+		}
+		if !decodeOnboardingJSON(w, r, &body) {
+			return
+		}
+		if body.Step != "interests" {
+			writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Допустимый шаг: interests")
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		user, err := store.StartOnboardingInterests(ctx, auth.FromContext(ctx))
+		writeProfileResult(w, user, err)
+	})
+	protected.Put("/api/me/onboarding", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			educationRequest
+			Interests []string `json:"interests"`
+		}
+		if !decodeOnboardingJSON(w, r, &body) || !validateInterests(w, body.Interests) {
+			return
+		}
+		education, ok := body.education(w)
+		if !ok {
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		user, err := store.CompleteOnboarding(ctx, auth.FromContext(ctx), body.Interests, education)
+		writeProfileResult(w, user, err)
+	})
+	protected.Put("/api/me/education", func(w http.ResponseWriter, r *http.Request) {
+		var body educationRequest
+		if !decodeOnboardingJSON(w, r, &body) {
+			return
+		}
+		education, ok := body.education(w)
+		if !ok {
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		user, err := store.SetEducation(ctx, auth.FromContext(ctx), education)
+		writeProfileResult(w, user, err)
+	})
+}
+
+func decodeOnboardingJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if r.URL.RawQuery != "" {
+		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Этот маршрут не принимает параметры URL")
+		return false
+	}
+	return decodeProfileJSON(w, r, dst)
+}
+
+func decodeProfileJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || contentType != "application/json" {
+		writeAPIError(w, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "Отправьте данные как application/json")
+		return false
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
+		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Проверьте поля JSON")
+		return false
+	}
+	return true
+}
+
+func validateInterests(w http.ResponseWriter, interests []string) bool {
+	if interests == nil || len(interests) > 20 {
+		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Укажите массив из 0–20 интересов")
+		return false
+	}
+	for _, label := range interests {
+		if label == "" || strings.ContainsRune(label, 0) {
+			writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Выберите значения из справочника интересов")
+			return false
+		}
+	}
+	return true
 }
 
 func writeProfileResult(w http.ResponseWriter, data any, err error) {

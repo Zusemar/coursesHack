@@ -13,11 +13,19 @@ import (
 var ErrUnknownInterest = errors.New("unknown interest")
 
 type User struct {
-	ID        string   `json:"id"`
-	FirstName string   `json:"firstName"`
-	LastName  string   `json:"lastName"`
-	Role      string   `json:"role"`
-	Interests []string `json:"interests"`
+	ID             string   `json:"id"`
+	FirstName      string   `json:"firstName"`
+	LastName       string   `json:"lastName"`
+	Role           string   `json:"role"`
+	Interests      []string `json:"interests"`
+	Onboarded      bool     `json:"onboarded"`
+	OnboardingStep string   `json:"onboardingStep"`
+	Education
+}
+
+type Education struct {
+	FromMisis  bool   `json:"fromMisis"`
+	University string `json:"university"`
 }
 
 type Store struct {
@@ -29,20 +37,74 @@ func NewStore(pool *pgxpool.Pool) *Store {
 }
 
 func (s *Store) Me(ctx context.Context, identity auth.Identity) (User, error) {
-	user := User{ID: strconv.FormatInt(identity.ID, 10), Role: "Участник ITAM"}
+	return s.updateProfile(ctx, identity, nil)
+}
+
+func (s *Store) updateProfile(ctx context.Context, identity auth.Identity, update func(pgx.Tx) error) (User, error) {
+	var user User
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := UpsertUser(ctx, tx, identity); err != nil {
 			return err
 		}
+		if update != nil {
+			if err := update(tx); err != nil {
+				return err
+			}
+		}
 		return tx.QueryRow(ctx, `
-			SELECT first_name, last_name, `+interestLabels+`
+			SELECT first_name, last_name, onboarding_step, from_misis, university, `+interestLabels+`
 			FROM users WHERE telegram_id = $1
-		`, identity.ID).Scan(&user.FirstName, &user.LastName, &user.Interests)
+		`, identity.ID).Scan(&user.FirstName, &user.LastName, &user.OnboardingStep,
+			&user.FromMisis, &user.University, &user.Interests)
 	})
 	if err != nil {
 		return User{}, err
 	}
+	user.ID = strconv.FormatInt(identity.ID, 10)
+	user.Onboarded = user.OnboardingStep == "done"
+	user.Role = "Участник ITAM"
+	if !user.FromMisis {
+		university := user.University
+		if university == "" {
+			university = "Студент другого вуза"
+		}
+		user.Role = university + " · участник ITAM"
+	}
 	return user, nil
+}
+
+func (s *Store) StartOnboardingInterests(ctx context.Context, identity auth.Identity) (User, error) {
+	return s.updateProfile(ctx, identity, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			UPDATE users SET onboarding_step = 'interests'
+			WHERE telegram_id = $1 AND onboarding_step = 'welcome'
+		`, identity.ID)
+		return err
+	})
+}
+
+func (s *Store) CompleteOnboarding(ctx context.Context, identity auth.Identity, labels []string, education Education) (User, error) {
+	return s.updateProfile(ctx, identity, func(tx pgx.Tx) error {
+		updated, err := tx.Exec(ctx, `
+			UPDATE users SET onboarding_step = 'done', from_misis = $2, university = $3
+			WHERE telegram_id = $1 AND onboarding_step <> 'done'
+		`, identity.ID, education.FromMisis, education.University)
+		if err != nil || updated.RowsAffected() == 0 {
+			return err
+		}
+		_, err = replaceInterests(ctx, tx, identity.ID, labels)
+		return err
+	})
+}
+
+func (s *Store) SetEducation(ctx context.Context, identity auth.Identity, education Education) (User, error) {
+	return s.updateProfile(ctx, identity, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			UPDATE users SET from_misis = $2, university = $3
+			WHERE telegram_id = $1 AND (from_misis, university) IS DISTINCT FROM ($2, $3)
+		`, identity.ID, education.FromMisis, education.University)
+		return err
+	})
 }
 
 const interestLabels = `ARRAY(
@@ -71,52 +133,56 @@ func (s *Store) Options(ctx context.Context) ([]string, error) {
 }
 
 func (s *Store) SetInterests(ctx context.Context, identity auth.Identity, labels []string) ([]string, error) {
-	ids := make([]string, 0, len(labels))
-	saved := make([]string, 0, len(labels))
-	distinct := make(map[string]struct{}, len(labels))
-	for _, label := range labels {
-		distinct[label] = struct{}{}
-	}
-
+	var saved []string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// The upsert locks the user row, serializing concurrent replacements.
 		if err := UpsertUser(ctx, tx, identity); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `
-			SELECT id, label FROM interest_options WHERE label = ANY($1::text[])
-			ORDER BY sort_order, id
-		`, labels)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id, label string
-			if err := rows.Scan(&id, &label); err != nil {
-				return err
-			}
-			ids, saved = append(ids, id), append(saved, label)
-		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		if len(ids) != len(distinct) {
-			return ErrUnknownInterest
-		}
-		if _, err := tx.Exec(ctx, "DELETE FROM user_interests WHERE user_id = $1", identity.ID); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `
-			INSERT INTO user_interests (user_id, interest_id)
-			SELECT $1, id FROM unnest($2::text[]) AS options(id)
-		`, identity.ID, ids)
+		var err error
+		saved, err = replaceInterests(ctx, tx, identity.ID, labels)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return saved, nil
+}
+
+// The caller must hold the user row lock.
+func replaceInterests(ctx context.Context, tx pgx.Tx, userID int64, labels []string) ([]string, error) {
+	distinct := make(map[string]struct{}, len(labels))
+	for _, label := range labels {
+		distinct[label] = struct{}{}
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT id, label FROM interest_options WHERE label = ANY($1::text[])
+		ORDER BY sort_order, id
+	`, labels)
+	if err != nil {
+		return nil, err
+	}
+	options, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct{ ID, Label string }])
+	if err != nil {
+		return nil, err
+	}
+	if len(options) != len(distinct) {
+		return nil, ErrUnknownInterest
+	}
+
+	ids := make([]string, 0, len(options))
+	saved := make([]string, 0, len(options))
+	for _, option := range options {
+		ids, saved = append(ids, option.ID), append(saved, option.Label)
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM user_interests WHERE user_id = $1", userID); err != nil {
+		return nil, err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO user_interests (user_id, interest_id)
+		SELECT $1, id FROM unnest($2::text[]) AS options(id)
+	`, userID, ids)
+	return saved, err
 }
 
 // UpsertUser stores the verified Telegram identity in the caller's transaction.

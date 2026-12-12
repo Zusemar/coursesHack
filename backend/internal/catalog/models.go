@@ -98,6 +98,7 @@ type ActivityDetail struct {
 	Activity
 	Sessions   []Session   `json:"sessions"`
 	TeamFinder *TeamFinder `json:"teamFinder"`
+	GuestPass  bool        `json:"guestPass"`
 }
 
 type Club struct {
@@ -196,4 +197,5 @@ type Listing struct {
 	Sections   []Section      `json:"sections"`
 	TeamFinder *TeamFinder    `json:"teamFinder"`
 	Wins       *Wins          `json:"wins"`
+	FromMisis  bool           `json:"fromMisis"`
 }

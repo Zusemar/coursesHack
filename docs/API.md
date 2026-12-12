@@ -13,7 +13,7 @@
 
 ## Статус продуктового контракта
 
-Реализованы `GET /health`, каталог, профиль, прямая регистрация, запись на курс, список курсов пользователя, личное сохранение активностей и `GET /api/me/calendar`. Frontend по обычному адресу использует демо-данные. Режим `?api=http` подключает реализованные маршруты каталога, профиля, личных действий и расписания. Также доступны главная, персональная подборка и обратная связь по рекомендациям. Текущий frontend читает главную и обратную связь из мокового адаптера. Доступ к своим данным требует проверенной сервером Telegram `initData`. Внутренняя запись, независимое сохранение в планы и актуальное расписание входят в целевой сценарий сдачи. Сценарии и ограничения описаны в [спецификациях](../specs/README.md) и [контексте проекта](PROJECT_CONTEXT.md).
+Реализованы `GET /health`, каталог, профиль, онбординг, изменение вуза, прямая регистрация, запись на курс, список курсов пользователя, личное сохранение активностей и `GET /api/me/calendar`. Frontend по обычному адресу использует демо-данные. Режим `?api=http` подключает каталог, базовый профиль, личные действия и расписание. Главная, персональная подборка и обратная связь по рекомендациям доступны через HTTP. Главную, действия с рекомендациями, онбординг и изменение вуза предстоит подключить в клиенте. Доступ к своим данным требует проверенной сервером Telegram `initData`. [Инструкция подключения](../README.md#подключение-онбординга-и-главной) · [Спецификации](../specs/README.md) · [Контекст проекта](PROJECT_CONTEXT.md)
 
 Раздел «Синхронизация с новым frontend» описывает оставшиеся предложения по интеграции. Сравнение с кодом и порядок работ приведены в [плане синхронизации](plans/api-sync.md), схема хранения — в [DATABASE.md](DATABASE.md).
 
@@ -82,7 +82,7 @@ type Activity = {
   registrationState: 'open' | 'closed' | 'full' | 'external' | 'disabled';
   session: Session | null; viewer: Viewer; isDemo: boolean;
 };
-type ActivityDetail = Activity & { sessions: Session[]; teamFinder: TeamFinder | null };
+type ActivityDetail = Activity & { sessions: Session[]; teamFinder: TeamFinder | null; guestPass: boolean };
 type Club = {
   id: Id; title: string; eyebrow: string; summary: string; about: string;
   chatLabel: string | null; chatUrl: string | null; topic: string | null;
@@ -112,14 +112,18 @@ type Service = {
   id: Id; title: string; icon: 'chat' | 'peaks' | 'book';
   url: string | null; route: '#/catalog/club' | null;
 };
-type User = { id: Id; firstName: string; lastName: string; role: string; interests: string[] };
+type User = {
+  id: Id; firstName: string; lastName: string; role: string; interests: string[];
+  fromMisis: boolean; university: string;
+  onboarded: boolean; onboardingStep: 'welcome' | 'interests' | 'done';
+};
 type Category = { id: CategoryId; title: string; short: string };
 type Catalog = {
   categories: Category[]; counts: Record<CategoryId, number>;
   sections: ({ id: 'club'; title: string; items: Club[] }
            | { id: 'course'; title: string; items: CourseSummary[] }
            | { id: Exclude<Kind, 'course'>; title: string; items: Activity[] })[];
-  teamFinder: TeamFinder | null; wins: Wins | null;
+  teamFinder: TeamFinder | null; wins: Wins | null; fromMisis: boolean;
 };
 type Recommendation = {
   activity: Activity; score: number;
@@ -173,15 +177,20 @@ type Wrapped = {
 
 Карточка опубликованного курса включает опубликованные уроки того же набора данных по возрастанию `lessonNumber`, в том числе прошедшие уроки. `nextLesson` выбирается по ближайшему незавершённому занятию, при равенстве времени порядок задаёт ID активности. Для урока с расписанием, у которого все занятия закончились, `pastLessons` содержит одну строку с началом последнего занятия. История упорядочена по дате от ранней к поздней. `progress.done` считает такие уроки, `progress.total` — все опубликованные уроки курса, включая уроки без расписания. Посещение неизвестно, поэтому `attended` равен `null`. Курс без доступных уроков возвращает `lessons: []`, `pastLessons: []` и `nextLesson: null`. `homeworks` равен `[]`. `enrollmentOpen` соответствует настройке курса, `enrolled` показывает запись текущего пользователя и равен `false` у гостя. `platformUrl` заполняется при подтверждённом адресе.
 
+`Catalog.fromMisis` отражает данные текущего профиля. Для гостя и аккаунта без строки в БД возвращается `true`, как начальное значение формы. Поле не влияет на выдачу или права доступа. `ActivityDetail.guestPass` равно `true`, если текущий пользователь указал другой вуз, а выбранное незавершённое занятие внутренней активности явно помечено в каталоге как требующее гостевого пропуска. У гостя, у внешней активности и при неизвестном требовании поле равно `false`. `true` означает требование площадки. API не оформляет пропуск.
+
 ## Профиль и личные действия
 
-`GET /api/me`, успешный `PUT /api/me/interests` и первая новая запись, запись на курс или сохранение создают пользователя по подписанным данным. Профиль обновляет имя по свежим данным Telegram. Новый профиль возвращает `interests: []`. Интересы и навыки представлены единым справочником строк, как во frontend. Редактируемое поле профиля в этом срезе — `interests`. Экранное поле `role` содержит «Участник ITAM». Для состояния и шага знакомства понадобится отдельный контракт.
+При первом чтении профиля или первом персональном действии, создающем пользователя, backend сохраняет идентификатор и имя из подписанных данных. Профиль обновляет имя по свежим данным Telegram. Новый аккаунт получает `interests: []`, `fromMisis: true`, `university: ""`, `onboarded: false` и `onboardingStep: "welcome"`. У существовавших до миграции аккаунтов `onboarded: true` и `onboardingStep: "done"`; их сохранённые интересы остаются доступными.
 
 | Метод и URL | Авторизация | Параметры и JSON запроса | Успех, JSON ответа | Ошибки |
 |---|---|---|---|---|
 | `GET /api/me` | Т | Без параметров и тела. | `200 User`; профиль создаётся или обновляет имя идемпотентно при валидном входе. | `401` |
-| `GET /api/interest-options` | Г | Без параметров и тела. При включении редактирования интересов. | `200 string[]`, например `["Дизайн","Figma","Backend"]`. | `401` |
+| `GET /api/interest-options` | Г | Без параметров и тела. | `200 string[]` — 13 тем в порядке формы frontend, включая «Алгоритмы», «Безопасность» и «Робототехника». | `401` |
 | `PUT /api/me/interests` | Т | Без параметров. JSON `{"interests":["Дизайн","Figma"]}`; до 20 значений из справочника, повторы схлопываются. `{"interests":[]}` очищает выбор. | `200 string[]` — сохранённый выбор в порядке справочника. | `400 INVALID_ARGUMENT`, `401`, `415 UNSUPPORTED_MEDIA_TYPE` |
+| `PUT /api/me/onboarding/step` | Т | JSON `{"step":"interests"}`. | `200 User`. Переводит `welcome` в `interests`; повтор или запрос после завершения возвращает текущий профиль. | `400 INVALID_ARGUMENT`, `401`, `415 UNSUPPORTED_MEDIA_TYPE` |
+| `PUT /api/me/onboarding` | Т | JSON `{"interests":["Go"],"fromMisis":false,"university":"МФТИ"}`. Пустой массив интересов означает пропуск. | `200 User`. Первый успешный запрос сохраняет выбор и вуз одной транзакцией и ставит шаг `done`. Повтор возвращает текущий профиль, включая последующие правки. | `400 INVALID_ARGUMENT`, `401`, `415 UNSUPPORTED_MEDIA_TYPE` |
+| `PUT /api/me/education` | Т | JSON `{"fromMisis":true,"university":""}`. | `200 User`. Обновляет только данные о вузе. | `400 INVALID_ARGUMENT`, `401`, `415 UNSUPPORTED_MEDIA_TYPE` |
 | `POST /api/activities/{activityId}/registrations` | Т | Путь `activityId`. Без query и тела. | `201 Registration` при создании, `200 Registration` с тем же ID и временем при повторе действующей записи. | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND`, `409 EXTERNAL`, `409 REGISTRATION_CLOSED`, `409 REGISTRATION_FULL`, `409 REGISTRATION_DISABLED` |
 | `DELETE /api/activities/{activityId}/registrations/me` | Т | Путь `activityId`. Без query и тела. | `200 {"ok":true}` для отмены или повторного запроса, пока активность доступна. | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND` |
 | `PUT /api/activities/{activityId}/saved/me` | Т | Путь `activityId`. Без query и тела. | `201 SavedActivity` впервые, `200 SavedActivity` с тем же временем при повторе. | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND` |
@@ -189,6 +198,8 @@ type Wrapped = {
 | `POST /api/courses/{courseId}/enrollment` | Т | Путь `courseId`. Без query и тела. | `200 {"courseId":"frontend","enrolled":true}` при записи и при повторе. | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND`, `409 CLOSED` |
 | `DELETE /api/courses/{courseId}/enrollment` | Т | Путь `courseId`. Без query и тела. | `200 {"courseId":"frontend","enrolled":false}` при выходе и при повторе для доступного курса. | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND` |
 | `GET /api/me/courses` | Т | Без query и тела. | `200 MyCourse[]`, опубликованные курсы пользователя по названию и ID. | `400 INVALID_ARGUMENT`, `401` |
+
+Для завершения или пропуска `interests` обязателен и принимает 0–20 меток из справочника с теми же правилами, что `PUT /api/me/interests`. Завершиться можно с любого шага. `onboarded` вычисляется из шага `done` и остаётся истинным, даже если пользователь затем очистит выбор. Для запросов с вузом требуется JSON boolean `fromMisis`. `university` — необязательная строка до 120 символов после удаления пробелов с краёв. Пропущенное значение, `null` и пустая строка сохраняются как `""`. При `fromMisis: true` название также очищается. `role` — подпись для экрана; данные вуза сообщены пользователем и не дают дополнительных прав. Незнакомые поля, параметры URL и тело больше 8 КиБ отклоняются новыми маршрутами.
 
 Прямая запись относится к самостоятельной активности целиком и включает все её занятия. Для новой записи нужны внутренняя опубликованная активность с включённой записью, хотя бы одно занятие с `startsAt > now`, незакрытый дедлайн при его наличии и свободное место, если задана вместимость. При исчерпанном лимите сервер возвращает `409 REGISTRATION_FULL`; при `now >= deadline` либо отсутствии будущего занятия — `409 REGISTRATION_CLOSED`; для внешней активности — `409 EXTERNAL`; для внутренней с выключенной записью или связанного урока курса — `409 REGISTRATION_DISABLED`. Для повтора действующей записи проверяется доступность карточки, затем возвращается существующее подтверждение, даже если набор уже закрыт. Отмена относится к текущему пользователю, освобождает место и оставляет сохранение в планах. После отмены новая успешная запись получает новый ID. Одобрение заявок отложено. `seatsLeft` — вычисляемый остаток мест для прямой записи, `null` при отсутствии лимита и для связанных уроков или внешних активностей. Действие сохранения доступно на опубликованной активности, включая внешнюю, и не оформляет заявку у организатора. Сохранённая стажировка остаётся сохранённой на карточке, календарь её исключает.
 

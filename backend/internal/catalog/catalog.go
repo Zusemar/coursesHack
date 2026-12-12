@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Zusemar/coursesHack/backend/internal/auth"
 )
 
 var categories = []Category{
@@ -42,6 +44,15 @@ func (s *Store) List(ctx context.Context, query, category, scope string) (Listin
 		Categories: slices.Clone(categories),
 		Counts:     make(map[string]int, len(categories)),
 		Sections:   make([]Section, 0, len(categories)),
+		FromMisis:  true,
+	}
+	if userID := auth.FromContext(ctx).ID; userID != 0 {
+		err := tx.QueryRow(ctx, `
+			SELECT COALESCE((SELECT from_misis FROM users WHERE telegram_id = $1), true)
+		`, userID).Scan(&result.FromMisis)
+		if err != nil {
+			return Listing{}, databaseError("read catalog viewer education", err)
+		}
 	}
 	var courses []CourseDetail
 	if scope != "external" {
@@ -119,14 +130,35 @@ func (s *Store) Activity(ctx context.Context, id string) (ActivityDetail, error)
 	if id == "" {
 		return ActivityDetail{}, ErrNotFound
 	}
-	records, err := readActivities(ctx, s.db, time.Now(), id, "", "", false)
+	now := time.Now()
+	tx, err := s.snapshot(ctx)
+	if err != nil {
+		return ActivityDetail{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	records, err := readActivities(ctx, tx, now, id, "", "", false)
 	if err != nil {
 		return ActivityDetail{}, err
 	}
 	if len(records) == 0 {
 		return ActivityDetail{}, ErrNotFound
 	}
-	return records[0].ActivityDetail, nil
+	detail := records[0].ActivityDetail
+	userID := auth.FromContext(ctx).ID
+	if userID != 0 && !detail.External && detail.Session != nil && detail.Session.EndsAt.After(now) {
+		err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+			    SELECT 1 FROM users u
+			    JOIN activity_sessions s ON s.id = $2
+			    WHERE u.telegram_id = $1 AND NOT u.from_misis AND s.guest_pass_required
+			)
+		`, userID, detail.Session.ID).Scan(&detail.GuestPass)
+		if err != nil {
+			return ActivityDetail{}, databaseError("read guest pass requirement", err)
+		}
+	}
+	return detail, nil
 }
 
 func (s *Store) Club(ctx context.Context, id string) (ClubDetail, error) {

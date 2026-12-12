@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -139,6 +140,29 @@ func TestProfileRequestValidation(t *testing.T) {
 	requireAPIError(t, profileRequest(router, "PUT", "/api/me/interests", "", ""), 401, "AUTH_REQUIRED")
 }
 
+func TestOnboardingRequestValidation(t *testing.T) {
+	router := NewRouter(nil, nil, nil, auth.NewVerifier(testBotToken, ""))
+	header := signedIdentity(auth.Identity{ID: 309, FirstName: "Тест"}, time.Now())
+	for _, path := range []string{"/api/me/onboarding", "/api/me/onboarding/step", "/api/me/education"} {
+		requireAPIError(t, profileRequest(router, "PUT", path, "", ""), 401, "AUTH_REQUIRED")
+		requireAPIError(t, profileRequest(router, "PUT", path, "text/plain", "{}", header), 415, "UNSUPPORTED_MEDIA_TYPE")
+		requireAPIError(t, profileRequest(router, "PUT", path+"?userId=2", "application/json", "{}", header), 400, "INVALID_ARGUMENT")
+	}
+	for _, tc := range []struct{ path, body string }{
+		{"onboarding/step", `{"step":"done"}`},
+		{"onboarding", `{"fromMisis":true}`},
+		{"onboarding", `{"interests":[],"fromMisis":null}`},
+		{"onboarding", `{"interests":[""],"fromMisis":false}`},
+		{"education", `{"fromMisis":"false"}`},
+		{"education", `{"fromMisis":false,"university":"Вуз\u0000"}`},
+		{"education", `{"fromMisis":false,"university":"` + strings.Repeat("Я", 121) + `"}`},
+		{"education", `{"fromMisis":false,"userId":"2"}`},
+	} {
+		res := profileRequest(router, "PUT", "/api/me/"+tc.path, "application/json", tc.body, header)
+		requireAPIError(t, res, 400, "INVALID_ARGUMENT")
+	}
+}
+
 func postgresTestConfig(t *testing.T, env, schemaPrefix string) *pgxpool.Config {
 	t.Helper()
 	dsn := os.Getenv(env)
@@ -216,7 +240,7 @@ func TestPostgresProfile(t *testing.T) {
 	}
 
 	requireAPIError(t, profileRequest(router, "GET", "/api/me?user_id=4294967300", "", ""), 401, "AUTH_REQUIRED")
-	options := []string{"Дизайн", "Figma", "Backend", "Go", "ML", "Геймдев", "Фронтенд", "Хакатоны", "Карьера", "Аналитика"}
+	options := []string{"Дизайн", "Figma", "Фронтенд", "Backend", "Go", "ML", "Аналитика", "Геймдев", "Хакатоны", "Карьера", "Алгоритмы", "Безопасность", "Робототехника"}
 	checkLabels(profileRequest(router, "GET", "/api/interest-options", "", ""), options)
 	checkLabels(profileRequest(router, "GET", "/api/interest-options", "", "", oldLogin), options)
 	requireAPIError(t, profileRequest(router, "GET", "/api/interest-options", "", "", "tma bad"), 401, "AUTH_INVALID")
@@ -278,6 +302,116 @@ func TestPostgresProfile(t *testing.T) {
 
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 3 {
 		t.Fatalf("expected two Telegram profiles and one local profile: count=%d err=%v", count, err)
+	}
+}
+
+func TestPostgresOnboarding(t *testing.T) {
+	cfg := postgresTestConfig(t, "PROFILE_TEST_DATABASE_URL", "onboarding_test")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(ctx, homeFixture); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE activity_sessions SET guest_pass_required = true WHERE id IN ('go-meetup', 'expired');
+		INSERT INTO activity_sessions (id, activity_id, starts_at, ends_at, guest_pass_required)
+		VALUES ('external-session', 'go-deadline', now() + interval '1 day', now() + interval '2 days', true);
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	router := NewRouter(pool.Ping, catalog.NewStore(pool), profile.NewStore(pool), auth.NewVerifier(testBotToken, ""))
+	identity := auth.Identity{ID: 301, FirstName: "Алиса"}
+	alice := signedIdentity(identity, time.Now().Add(-time.Minute))
+	aliceAgain := signedIdentity(identity, time.Now())
+	bob := signedIdentity(auth.Identity{ID: 302, FirstName: "Борис"}, time.Now())
+	call := func(method, path, body, header string, result any) {
+		t.Helper()
+		headers := []string{}
+		if header != "" {
+			headers = append(headers, header)
+		}
+		res := profileRequest(router, method, "/api/"+path, "application/json", body, headers...)
+		if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), result) != nil {
+			t.Fatalf("%s %s: %d %s", method, path, res.Code, res.Body)
+		}
+	}
+	user := func(method, path, body, header string) profile.User {
+		t.Helper()
+		var result profile.User
+		call(method, path, body, header, &result)
+		return result
+	}
+	if got := user("GET", "me", "", alice); got.Onboarded || got.OnboardingStep != "welcome" || !got.FromMisis || got.University != "" {
+		t.Fatalf("new profile: %+v", got)
+	}
+	for range 2 {
+		if got := user("PUT", "me/onboarding/step", `{"step":"interests"}`, alice); got.Onboarded || got.OnboardingStep != "interests" {
+			t.Fatalf("step: %+v", got)
+		}
+	}
+	bad := profileRequest(router, "PUT", "/api/me/onboarding", "application/json",
+		`{"interests":["Неизвестный"],"fromMisis":false,"university":"МФТИ"}`, alice)
+	requireAPIError(t, bad, 400, "INVALID_ARGUMENT")
+	if got := user("GET", "me", "", aliceAgain); got.OnboardingStep != "interests" || !got.FromMisis || len(got.Interests) != 0 {
+		t.Fatalf("invalid completion changed profile: %+v", got)
+	}
+
+	body := `{"interests":["Робототехника","Go","Go","Безопасность","Алгоритмы"],"fromMisis":false,"university":"  МФТИ  "}`
+	wantInterests := []string{"Go", "Алгоритмы", "Безопасность", "Робототехника"}
+	got := user("PUT", "me/onboarding", body, alice)
+	if !got.Onboarded || got.OnboardingStep != "done" || got.FromMisis || got.University != "МФТИ" ||
+		got.Role != "МФТИ · участник ITAM" || !slices.Equal(got.Interests, wantInterests) {
+		t.Fatalf("completed profile: %+v", got)
+	}
+	var home catalog.Home
+	call("GET", "home", "", alice, &home)
+	if !home.HasPreferences || len(home.Recommendations) == 0 || home.Recommendations[0].Reasons[0].Type != "interest" {
+		t.Fatalf("home did not use saved interests: %+v", home)
+	}
+	if got := user("PUT", "me/onboarding", `{"interests":[],"fromMisis":false}`, bob); !got.Onboarded ||
+		got.FromMisis || got.University != "" || got.Role != "Студент другого вуза · участник ITAM" || len(got.Interests) != 0 {
+		t.Fatalf("skipped/other account: %+v", got)
+	}
+
+	for _, test := range []struct {
+		id, header string
+		want       bool
+	}{
+		{"go-meetup", "", false},
+		{"go-meetup", alice, true},
+		{"design", alice, false},
+		{"expired", alice, false},
+		{"go-deadline", alice, false},
+		{"undated", alice, false},
+	} {
+		var detail catalog.ActivityDetail
+		call("GET", "activities/"+test.id, "", test.header, &detail)
+		if detail.GuestPass != test.want {
+			t.Fatalf("guestPass for %s = %v, want %v", test.id, detail.GuestPass, test.want)
+		}
+	}
+	var guest, outside catalog.Listing
+	call("GET", "catalog", "", "", &guest)
+	call("GET", "catalog", "", alice, &outside)
+	if !guest.FromMisis || outside.FromMisis || !reflect.DeepEqual(guest.Counts, outside.Counts) {
+		t.Fatal("education did not remain a viewer-only catalog field")
+	}
+
+	if edited := user("PUT", "me/education", `{"fromMisis":true,"university":"МФТИ"}`, aliceAgain); !edited.FromMisis ||
+		edited.University != "" || edited.OnboardingStep != "done" || !slices.Equal(edited.Interests, wantInterests) {
+		t.Fatalf("editing education changed the onboarding state or interests: %+v", edited)
+	}
+	if got := user("PUT", "me/onboarding", body, alice); !got.FromMisis || got.University != "" || !slices.Equal(got.Interests, wantInterests) {
+		t.Fatalf("retry overwrote profile edits: %+v", got)
+	}
+	if got := user("PUT", "me/onboarding/step", `{"step":"interests"}`, alice); !got.Onboarded || got.OnboardingStep != "done" {
+		t.Fatalf("late step reopened completed onboarding: %+v", got)
 	}
 }
 
