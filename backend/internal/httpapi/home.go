@@ -26,7 +26,8 @@ func mountHome(public, personal chi.Router, store homeStore) {
 		if len(query) != 0 || hasRequestBody(r) {
 			return nil, errInvalidArgument
 		}
-		return store.Home(ctx)
+		result, err := store.Home(ctx)
+		return toHomeResponse(result), err
 	}))
 	personal.Get("/api/me/recommendations", catalogHandler(func(ctx context.Context, r *http.Request, query url.Values) (any, error) {
 		if hasRequestBody(r) {
@@ -41,7 +42,8 @@ func mountHome(public, personal chi.Router, store homeStore) {
 				return nil, errInvalidArgument
 			}
 		}
-		return store.Recommendations(ctx, limit)
+		result, err := store.Recommendations(ctx, limit)
+		return mapResponses(result, toRecommendationResponse), err
 	}))
 	personal.Post("/api/me/recommendations/{activityId}/feedback", func(w http.ResponseWriter, r *http.Request) {
 		id, err := resourceID(r, "activityId")

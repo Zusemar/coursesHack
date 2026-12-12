@@ -50,7 +50,7 @@ func run(ctx context.Context, args []string) error {
 			return fmt.Errorf("connect to PostgreSQL for catalog seed: %w", err)
 		}
 		defer conn.Close(ctx)
-		return catalog.SeedDemo(ctx, conn)
+		return postgres.SeedDemo(ctx, conn)
 	}
 
 	startupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -69,9 +69,10 @@ func run(ctx context.Context, args []string) error {
 	verifier := auth.NewVerifier(cfg.TelegramBotToken, cfg.DevAuthToken)
 	profiles := service.NewProfile(postgres.NewProfileRepository(pool))
 	participation := service.NewParticipation(postgres.NewParticipationRepository(pool))
+	catalogReads := service.NewCatalog(postgres.NewCatalogRepository(pool))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(pool.Ping, catalog.NewStore(pool), profiles, participation, verifier),
+		Handler:           httpapi.NewRouter(pool.Ping, catalogReads, catalog.NewStore(pool), profiles, participation, verifier),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

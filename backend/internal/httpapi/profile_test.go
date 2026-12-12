@@ -112,7 +112,7 @@ func TestAuthorizationMiddleware(t *testing.T) {
 }
 
 func TestProfileRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(nil, nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
 	header := signedIdentity(auth.Identity{ID: 309, FirstName: "Имя"}, time.Now())
 	for _, tc := range []struct {
 		name, contentType, body string
@@ -142,7 +142,7 @@ func TestProfileRequestValidation(t *testing.T) {
 }
 
 func TestOnboardingRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(nil, nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
 	header := signedIdentity(auth.Identity{ID: 309, FirstName: "Тест"}, time.Now())
 	for _, path := range []string{"/api/me/onboarding", "/api/me/onboarding/step", "/api/me/education"} {
 		requireAPIError(t, profileRequest(router, "PUT", path, "", ""), 401, "AUTH_REQUIRED")
@@ -207,7 +207,7 @@ func newTestProfile(pool *pgxpool.Pool) *service.Profile {
 
 func newTestRouter(pool *pgxpool.Pool, verifier auth.Verifier) http.Handler {
 	participation := service.NewParticipation(postgres.NewParticipationRepository(pool))
-	return NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), participation, verifier)
+	return NewRouter(pool.Ping, service.NewCatalog(postgres.NewCatalogRepository(pool)), catalog.NewStore(pool), newTestProfile(pool), participation, verifier)
 }
 
 func TestPostgresProfile(t *testing.T) {
@@ -314,7 +314,7 @@ func TestPostgresProfile(t *testing.T) {
 	if dev.ID != "4503599627370496" || len(dev.Interests) != 0 {
 		t.Fatalf("unexpected dev profile %+v", dev)
 	}
-	production := NewRouter(nil, nil, newTestProfile(pool), nil, auth.NewVerifier(testBotToken, ""))
+	production := NewRouter(nil, nil, nil, newTestProfile(pool), nil, auth.NewVerifier(testBotToken, ""))
 	requireAPIError(t, profileRequest(production, "GET", "/api/me", "", "", "dev "+devToken), 401, "AUTH_INVALID")
 
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 3 {
@@ -386,7 +386,7 @@ func TestPostgresOnboarding(t *testing.T) {
 		got.Role != "МФТИ · участник ITAM" || !slices.Equal(got.Interests, wantInterests) {
 		t.Fatalf("completed profile: %+v", got)
 	}
-	var home catalog.Home
+	var home homeResponse
 	call("GET", "home", "", alice, &home)
 	if !home.HasPreferences || len(home.Recommendations) == 0 || home.Recommendations[0].Reasons[0].Type != "interest" {
 		t.Fatalf("home did not use saved interests: %+v", home)
@@ -407,13 +407,13 @@ func TestPostgresOnboarding(t *testing.T) {
 		{"go-deadline", alice, false},
 		{"undated", alice, false},
 	} {
-		var detail catalog.ActivityDetail
+		var detail activityDetailResponse
 		call("GET", "activities/"+test.id, "", test.header, &detail)
 		if detail.GuestPass != test.want {
 			t.Fatalf("guestPass for %s = %v, want %v", test.id, detail.GuestPass, test.want)
 		}
 	}
-	var guest, outside catalog.Listing
+	var guest, outside listingResponse
 	call("GET", "catalog", "", "", &guest)
 	call("GET", "catalog", "", alice, &outside)
 	if !guest.FromMisis || outside.FromMisis || !reflect.DeepEqual(guest.Counts, outside.Counts) {

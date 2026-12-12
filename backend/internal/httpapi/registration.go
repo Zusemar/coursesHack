@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
-	"github.com/Zusemar/coursesHack/backend/internal/catalog"
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/go-chi/chi/v5"
@@ -24,7 +23,7 @@ type participationActions interface {
 }
 
 type myCoursesReader interface {
-	MyCourses(context.Context) ([]catalog.MyCourse, error)
+	MyCourses(context.Context, int64) ([]service.MyCourse, error)
 }
 
 type activityAction func(context.Context, auth.Identity, string) (body any, status int, err error)
@@ -53,8 +52,8 @@ func mountActivityActions(router chi.Router, participation participationActions,
 	router.Post("/api/courses/{courseId}/enrollment", activityActionHandler("courseId", enrollmentAction(participation, true)))
 	router.Delete("/api/courses/{courseId}/enrollment", activityActionHandler("courseId", enrollmentAction(participation, false)))
 	router.Get("/api/me/courses", activityActionHandler("",
-		func(ctx context.Context, _ auth.Identity, _ string) (any, int, error) {
-			result, err := courses.MyCourses(ctx)
+		func(ctx context.Context, user auth.Identity, _ string) (any, int, error) {
+			result, err := courses.MyCourses(ctx, user.ID)
 			return myCourseResponses(result), http.StatusOK, err
 		}))
 }
@@ -129,7 +128,7 @@ func writeActivityActionError(w http.ResponseWriter, err error) {
 		writeAPIError(w, http.StatusConflict, "REGISTRATION_DISABLED", "Прямая запись недоступна")
 	case errors.Is(err, domain.ErrEnrollmentClosed):
 		writeAPIError(w, http.StatusConflict, "CLOSED", "Набор на курс закрыт")
-	case errors.Is(err, service.ErrParticipationUnavailable), errors.Is(err, catalog.ErrUnavailable):
+	case errors.Is(err, service.ErrParticipationUnavailable), errors.Is(err, service.ErrCatalogUnavailable):
 		log.Printf("activity actions: %v", err)
 		writeAPIError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "Личные действия временно недоступны")
 	default:

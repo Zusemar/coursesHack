@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
-	"github.com/Zusemar/coursesHack/backend/internal/catalog"
 	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -25,7 +24,7 @@ func TestParticipationUnavailableResponse(t *testing.T) {
 }
 
 func TestActivityActionsRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(nil, nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
 	header := signedIdentity(auth.Identity{ID: 1, FirstName: "Тест"}, time.Now())
 	for _, route := range []struct{ method, path string }{
 		{"POST", "/api/activities/activity/registrations"},
@@ -87,7 +86,7 @@ func TestPostgresActivityActions(t *testing.T) {
 	const myCourses = "/api/me/courses"
 
 	type viewer struct {
-		Registration   *catalog.Registration
+		Registration   *viewerRegistrationResponse
 		Saved, Planned bool
 	}
 	type activityCard struct {
@@ -235,12 +234,12 @@ func TestPostgresActivityActions(t *testing.T) {
 		if second == nil || second.ID != reg.ID || second.ActivityID != "lesson-two" {
 			t.Fatalf("second lesson enrollment: %+v", second)
 		}
-		detail := requireJSON[catalog.CourseDetail](t, do("GET", "/api/courses/course", alice), 200)
+		detail := requireJSON[courseDetailResponse](t, do("GET", "/api/courses/course", alice), 200)
 		if !detail.Enrolled || !detail.EnrollmentOpen || detail.NextLesson == nil || detail.NextLesson.ID != "lesson" ||
 			len(detail.Lessons) != 2 || detail.Lessons[1].Viewer.Registration == nil {
 			t.Fatalf("course detail: %+v", detail)
 		}
-		other := requireJSON[catalog.CourseDetail](t, do("GET", "/api/courses/course", bob), 200)
+		other := requireJSON[courseDetailResponse](t, do("GET", "/api/courses/course", bob), 200)
 		if other.Enrolled || other.NextLesson == nil || other.NextLesson.Viewer.Registration != nil {
 			t.Fatalf("course detail for another user: %+v", other)
 		}

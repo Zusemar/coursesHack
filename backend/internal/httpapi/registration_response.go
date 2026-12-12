@@ -3,7 +3,7 @@ package httpapi
 import (
 	"time"
 
-	"github.com/Zusemar/coursesHack/backend/internal/catalog"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 )
 
 type registrationResponse struct {
@@ -28,18 +28,18 @@ type removedLinkResponse struct {
 }
 
 type myCourseResponse struct {
-	catalog.CourseSummary
-	Progress     catalog.CourseProgress `json:"progress"`
+	courseSummaryResponse
+	Progress     courseProgressResponse `json:"progress"`
 	OpenHomework int                    `json:"openHomework"`
 }
 
-func myCourseResponses(courses []catalog.MyCourse) []myCourseResponse {
+func myCourseResponses(courses []service.MyCourse) []myCourseResponse {
 	responses := make([]myCourseResponse, len(courses))
 	for i, course := range courses {
 		responses[i] = myCourseResponse{
-			CourseSummary: course.CourseSummary,
-			Progress:      course.Progress,
-			OpenHomework:  course.OpenHomework,
+			courseSummaryResponse: toCourseSummaryResponse(course.CourseSummary),
+			Progress:              courseProgressResponse(course.Progress),
+			OpenHomework:          course.OpenHomework,
 		}
 	}
 	return responses

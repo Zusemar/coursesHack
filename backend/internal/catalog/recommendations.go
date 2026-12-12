@@ -11,13 +11,14 @@ import (
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/jackc/pgx/v5"
 )
 
 type Recommendation struct {
-	Activity Activity               `json:"activity"`
-	Score    float64                `json:"score"`
-	Reasons  []RecommendationReason `json:"reasons"`
+	Activity service.Activity
+	Score    float64
+	Reasons  []RecommendationReason
 }
 
 type RecommendationReason struct {
@@ -35,32 +36,32 @@ func (s *Store) Recommendations(ctx context.Context, limit int) ([]Recommendatio
 	return recommend(records, interests, hidden, now, limit), nil
 }
 
-func (s *Store) recommendationData(ctx context.Context, now time.Time, userID int64) ([]activityRecord, []string, []string, error) {
-	tx, err := s.snapshot(ctx)
+func (s *Store) recommendationData(ctx context.Context, now time.Time, userID int64) ([]service.ActivityDetail, []string, []string, error) {
+	tx, err := postgres.BeginCatalogSnapshot(ctx, s.db)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	defer tx.Rollback(ctx)
 
-	records, err := readActivities(ctx, tx, now, "", "", "", false)
+	records, err := readActivities(ctx, tx, now)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	interests, err := postgres.ReadInterests(ctx, tx, userID)
 	if err != nil {
-		return nil, nil, nil, databaseError("read recommendation interests", err)
+		return nil, nil, nil, postgres.CatalogError("read recommendation interests", err)
 	}
 	var hidden []string
 	err = tx.QueryRow(ctx, `
 		SELECT ARRAY(SELECT activity_id FROM hidden_recommendations WHERE user_id = $1)
 	`, userID).Scan(&hidden)
 	if err != nil {
-		return nil, nil, nil, databaseError("read hidden recommendations", err)
+		return nil, nil, nil, postgres.CatalogError("read hidden recommendations", err)
 	}
 	return records, interests, hidden, nil
 }
 
-func recommend(records []activityRecord, interests, hidden []string, now time.Time, limit int) []Recommendation {
+func recommend(records []service.ActivityDetail, interests, hidden []string, now time.Time, limit int) []Recommendation {
 	hiddenIDs := make(map[string]bool, len(hidden))
 	for _, id := range hidden {
 		hiddenIDs[id] = true
@@ -69,15 +70,15 @@ func recommend(records []activityRecord, interests, hidden []string, now time.Ti
 	soon := now.Add(7 * 24 * time.Hour)
 	for _, record := range records {
 		a := record.Activity
-		if !record.visibleInList(now) || hiddenIDs[a.ID] || a.Viewer.Registration != nil ||
+		if !record.VisibleInList(now) || hiddenIDs[a.ID] || a.Viewer.Registration != nil ||
 			(a.Deadline != nil && !a.Deadline.After(now)) || (a.Session == nil && a.Deadline == nil) {
 			continue
 		}
 
 		rec := Recommendation{Activity: a}
-		tags := activityTags(a)
+		tags := service.ActivityTags(a.Activity)
 		for _, interest := range interests {
-			tag := strings.TrimSpace(normalize(interest))
+			tag := strings.TrimSpace(service.NormalizeSearch(interest))
 			if _, ok := tags[tag]; ok {
 				rec.Reasons = append(rec.Reasons, RecommendationReason{"interest", 3, fmt.Sprintf("Вы выбрали интерес «%s»", interest)})
 				delete(tags, tag)
@@ -115,7 +116,7 @@ func recommend(records []activityRecord, interests, hidden []string, now time.Ti
 		if order := cmp.Compare(b.Score, a.Score); order != 0 {
 			return order
 		}
-		return compareActivities(a.Activity, b.Activity)
+		return service.CompareActivities(a.Activity, b.Activity)
 	})
 	return result[:min(limit, len(result))]
 }
@@ -136,7 +137,7 @@ func (s *Store) SetRecommendationHidden(ctx context.Context, user auth.Identity,
 		return err
 	})
 	if err != nil {
-		return databaseError("change activity links", err)
+		return postgres.CatalogError("change activity links", err)
 	}
 	return nil
 }

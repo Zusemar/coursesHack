@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
-	"github.com/Zusemar/coursesHack/backend/internal/catalog"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -18,7 +17,7 @@ const (
 )
 
 func TestHomeRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(nil, nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
 	header := signedIdentity(auth.Identity{ID: 1, FirstName: "Тест"}, time.Now())
 	feedback := recommendationsPath + "/meetup/feedback"
 	requireAPIError(t, profileRequest(router, "GET", homePath, "", "", "tma invalid"), 401, "AUTH_INVALID")
@@ -72,9 +71,9 @@ func TestPostgresHome(t *testing.T) {
 			}
 		}
 	}
-	home := func(header string) catalog.Home {
+	home := func(header string) homeResponse {
 		t.Helper()
-		var result catalog.Home
+		var result homeResponse
 		call("GET", homePath, "", header, 200, &result)
 		return result
 	}
@@ -82,7 +81,7 @@ func TestPostgresHome(t *testing.T) {
 		t.Helper()
 		call("PUT", "/api/me/interests", `{"interests":`+values+`}`, alice, 200, nil)
 	}
-	requireRecommendations := func(recs []catalog.Recommendation, want ...string) {
+	requireRecommendations := func(recs []recommendationResponse, want ...string) {
 		t.Helper()
 		if recs == nil || len(recs) != len(want) {
 			t.Fatalf("recommendations = %+v, want %v", recs, want)
@@ -121,7 +120,7 @@ func TestPostgresHome(t *testing.T) {
 			got.Recommendations[0].Reasons[0].Type != "interest" {
 			t.Fatalf("ranking: %+v", got.Recommendations)
 		}
-		var limited []catalog.Recommendation
+		var limited []recommendationResponse
 		call("GET", recommendationsPath+"?limit=1", "", alice, 200, &limited)
 		requireRecommendations(limited, "go-meetup")
 
@@ -169,7 +168,7 @@ func TestPostgresHome(t *testing.T) {
 		}
 		requireRecommendations(got.Recommendations, "go-deadline", "design", "later")
 		day := time.Now().Format(time.DateOnly)
-		var calendar catalog.Calendar
+		var calendar calendarResponse
 		call("GET", calendarPath+"?from="+day+"&to="+day, "", alice, 200, &calendar)
 		if !reflect.DeepEqual(calendar.Next, got.Upcoming) {
 			t.Fatalf("home upcoming = %+v, calendar next = %+v", got.Upcoming, calendar.Next)

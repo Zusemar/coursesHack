@@ -19,7 +19,7 @@ import (
 const calendarPath = "/api/me/calendar"
 
 func TestCalendarRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(nil, nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
 	header := signedIdentity(auth.Identity{ID: 1, FirstName: "Тест"}, time.Now())
 	valid := calendarPath + "?from=2026-12-01&to=2026-12-31"
 	requireAPIError(t, profileRequest(router, "GET", valid, "", ""), 401, "AUTH_REQUIRED")
@@ -92,9 +92,9 @@ func TestPostgresCalendar(t *testing.T) {
 		day := base.AddDate(0, 0, offset).Add(3 * time.Hour).Format(time.DateOnly)
 		return calendarPath + "?from=" + day + "&to=" + day
 	}
-	get := func(offset int, header string) catalog.Calendar {
+	get := func(offset int, header string) calendarResponse {
 		t.Helper()
-		var result catalog.Calendar
+		var result calendarResponse
 		if err := json.Unmarshal(do("GET", path(offset), header, 200), &result); err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +106,7 @@ func TestPostgresCalendar(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	wantItems := func(result catalog.Calendar, want ...string) {
+	wantItems := func(result calendarResponse, want ...string) {
 		t.Helper()
 		got := make([]string, 0, len(result.Items))
 		for _, item := range result.Items {

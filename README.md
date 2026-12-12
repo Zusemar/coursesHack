@@ -129,6 +129,15 @@ REGISTRATION_TEST_DATABASE_URL="$DATABASE_URL" go test -race -count=1 -v ./inter
 
 Для повторной проверки последнего места добавьте `-count=25` вместо `-count=1` и выберите `-run '^TestPostgresActivityActions$/^concurrent_last_seat$'`. Границы транзакций и результаты регрессии описаны в [плане записи](docs/plans/registration.md).
 
+Из `backend` можно отдельно проверить каталог, курсы и клубы:
+
+```sh
+CATALOG_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 -v -run '^TestPostgresCatalog$' ./internal/repository/postgres
+go test -count=1 -run '^Test(Catalog|ViewerPlanAlias)' ./internal/httpapi
+```
+
+Чтение «Моих курсов» с учётом записи текущего пользователя проверяет `TestPostgresActivityActions`. Снимки чтения и результаты сравнения с исходным API описаны в [плане каталога](docs/plans/catalog.md#архитектурный-срез-catalog-courses--clubs).
+
 ```sh
 curl -fsS -G --data-urlencode 'q=дизайн' --data-urlencode 'scope=misis' http://127.0.0.1:8080/api/catalog
 curl -fsS 'http://127.0.0.1:8080/api/catalog?scope=external'

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 )
 
 const HomeRecommendationLimit = 6
@@ -19,21 +20,21 @@ type Service struct {
 }
 
 type Home struct {
-	Upcoming        *Activity        `json:"upcoming"`
-	Featured        *Activity        `json:"featured"`
-	Services        []Service        `json:"services"`
-	NewEvents       []Activity       `json:"newEvents"`
-	Recommendations []Recommendation `json:"recommendations"`
-	Homework        []struct{}       `json:"homework"`
-	HasPreferences  bool             `json:"hasPreferences"`
-	Campus          string           `json:"campus"`
+	Upcoming        *service.Activity
+	Featured        *service.Activity
+	Services        []Service
+	NewEvents       []service.Activity
+	Recommendations []Recommendation
+	Homework        []struct{}
+	HasPreferences  bool
+	Campus          string
 }
 
 func (s *Store) Home(ctx context.Context) (Home, error) {
 	now := time.Now()
 	user := auth.FromContext(ctx)
 	if user.ID == 0 {
-		records, err := readActivities(ctx, s.db, now, "", "", "", false)
+		records, err := readActivities(ctx, s.db, now)
 		if err != nil {
 			return Home{}, err
 		}
@@ -50,29 +51,29 @@ func (s *Store) Home(ctx context.Context) (Home, error) {
 	return home, nil
 }
 
-func buildHome(records []activityRecord, now time.Time) Home {
+func buildHome(records []service.ActivityDetail, now time.Time) Home {
 	clubRoute := "#/catalog/club"
 	home := Home{
 		Upcoming:  nextRegisteredActivity(records, now),
 		Services:  []Service{{ID: "clubs", Title: "Клубы", Icon: "peaks", Route: &clubRoute}},
-		NewEvents: []Activity{}, Recommendations: []Recommendation{}, Homework: []struct{}{},
+		NewEvents: []service.Activity{}, Recommendations: []Recommendation{}, Homework: []struct{}{},
 		Campus: "МИСИС",
 	}
-	var events []Activity
+	var events []service.Activity
 	for _, record := range records {
 		a := record.Activity
-		if a.Session == nil || !record.visibleInList(now) {
+		if a.Session == nil || !record.VisibleInList(now) {
 			continue
 		}
 		if a.Kind == "course" {
-			if !a.External && (home.Featured == nil || compareActivities(a, *home.Featured) < 0) {
+			if !a.External && (home.Featured == nil || service.CompareActivities(a, *home.Featured) < 0) {
 				home.Featured = &a
 			}
 		} else {
 			events = append(events, a)
 		}
 	}
-	slices.SortFunc(events, compareActivities)
+	slices.SortFunc(events, service.CompareActivities)
 	home.NewEvents = append(home.NewEvents, events[:min(4, len(events))]...)
 	return home
 }

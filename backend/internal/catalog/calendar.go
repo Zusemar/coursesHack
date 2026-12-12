@@ -5,12 +5,14 @@ import (
 	"context"
 	"slices"
 	"time"
+
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 )
 
 type Calendar struct {
-	Items     []CalendarItem     `json:"items"`
-	Deadlines []CalendarDeadline `json:"deadlines"`
-	Next      *Activity          `json:"next"`
+	Items     []CalendarItem
+	Deadlines []CalendarDeadline
+	Next      *service.Activity
 }
 
 type CalendarItem struct {
@@ -42,7 +44,7 @@ type CalendarDeadline struct {
 
 func (s *Store) Calendar(ctx context.Context, start, end time.Time) (Calendar, error) {
 	now := time.Now()
-	records, err := readActivities(ctx, s.db, now, "", "", "", false)
+	records, err := readActivities(ctx, s.db, now)
 	if err != nil {
 		return Calendar{}, err
 	}
@@ -57,7 +59,7 @@ func (s *Store) Calendar(ctx context.Context, start, end time.Time) (Calendar, e
 		registered := activity.Viewer.Registration != nil
 		saved := activity.Viewer.Saved
 		mine := registered || saved
-		if !mine && (activity.External || !record.visibleInList(now)) {
+		if !mine && (activity.External || !record.VisibleInList(now)) {
 			continue
 		}
 
@@ -97,8 +99,8 @@ func (s *Store) Calendar(ctx context.Context, start, end time.Time) (Calendar, e
 	return result, nil
 }
 
-func nextRegisteredActivity(records []activityRecord, now time.Time) *Activity {
-	var next *Activity
+func nextRegisteredActivity(records []service.ActivityDetail, now time.Time) *service.Activity {
+	var next *service.Activity
 	for _, record := range records {
 		a := record.Activity
 		if a.Kind == "internship" || a.Viewer.Registration == nil || a.Session == nil || !a.Session.EndsAt.After(now) {

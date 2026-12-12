@@ -13,37 +13,36 @@ import (
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
-	"github.com/Zusemar/coursesHack/backend/internal/catalog"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 )
 
 type catalogStub struct {
 	myCoursesReader
-	calendarReader
-	homeStore
-	list     func(string, string, string) (catalog.Listing, error)
-	activity func(string) (catalog.ActivityDetail, error)
-	course   func(string) (catalog.CourseDetail, error)
-	club     func(string) (catalog.ClubDetail, error)
-	similar  func(string, int) ([]catalog.Activity, error)
+	list     func(string, string, string) (service.Listing, error)
+	activity func(string) (service.ActivityDetail, error)
+	course   func(string) (service.CourseDetail, error)
+	club     func(string) (service.ClubDetail, error)
+	similar  func(string, int) ([]service.Activity, error)
 }
 
-func (s catalogStub) List(_ context.Context, q, category, scope string) (catalog.Listing, error) {
+func (s catalogStub) List(_ context.Context, _ int64, q, category, scope string) (service.Listing, error) {
 	return s.list(q, category, scope)
 }
 
-func (s catalogStub) Activity(_ context.Context, id string) (catalog.ActivityDetail, error) {
+func (s catalogStub) Activity(_ context.Context, _ int64, id string) (service.ActivityDetail, error) {
 	return s.activity(id)
 }
 
-func (s catalogStub) Course(_ context.Context, id string) (catalog.CourseDetail, error) {
+func (s catalogStub) Course(_ context.Context, _ int64, id string) (service.CourseDetail, error) {
 	return s.course(id)
 }
 
-func (s catalogStub) Club(_ context.Context, id string) (catalog.ClubDetail, error) {
+func (s catalogStub) Club(_ context.Context, _ int64, id string) (service.ClubDetail, error) {
 	return s.club(id)
 }
 
-func (s catalogStub) Similar(_ context.Context, id string, limit int) ([]catalog.Activity, error) {
+func (s catalogStub) Similar(_ context.Context, _ int64, id string, limit int) ([]service.Activity, error) {
 	return s.similar(id, limit)
 }
 
@@ -51,55 +50,55 @@ func TestCatalogHTTP(t *testing.T) {
 	search := "ВЁРСТКА Figma"
 	start := time.Date(2026, 12, 12, 16, 0, 0, 0, time.UTC)
 	router := NewRouter(nil, catalogStub{
-		list: func(q, category, scope string) (catalog.Listing, error) {
+		list: func(q, category, scope string) (service.Listing, error) {
 			if q != search || category != "course" || scope != "misis" {
 				t.Fatalf("unexpected filters %q, %q, %q", q, category, scope)
 			}
-			return catalog.Listing{
-				Categories: []catalog.Category{{ID: "course", Title: "Курсы", Short: "Курсы"}},
+			return service.Listing{
+				Categories: []service.Category{{ID: "course", Title: "Курсы", Short: "Курсы"}},
 				Counts:     map[string]int{"course": 1},
-				Sections: []catalog.Section{{
+				Sections: []service.Section{{
 					ID: "course", Title: "Курсы",
-					Items: []catalog.CourseSummary{{CourseRef: catalog.CourseRef{ID: "demo-course", Title: "Демо-курс"}}},
+					Courses: []service.CourseSummary{{Course: domain.Course{CourseRef: domain.CourseRef{ID: "demo-course", Title: "Демо-курс"}}}},
 				}},
 			}, nil
 		},
-		activity: func(id string) (catalog.ActivityDetail, error) {
+		activity: func(id string) (service.ActivityDetail, error) {
 			if id != "course" {
 				t.Fatalf("unexpected ID %q", id)
 			}
-			return catalog.ActivityDetail{
-				Activity: catalog.Activity{
-					ID: id, Type: "course", Kind: "course", Number: "01", Tags: []string{},
-					IsDemo: true, RegistrationState: "disabled", Deadline: &start,
+			return service.ActivityDetail{
+				Activity: service.Activity{
+					Activity: domain.Activity{ID: id, Kind: "course", Number: "01", Tags: []string{}, IsDemo: true, Deadline: &start},
+					Type:     "course", RegistrationState: "disabled",
 				},
-				Sessions: []catalog.Session{},
+				Sessions: []domain.Session{},
 			}, nil
 		},
-		course: func(id string) (catalog.CourseDetail, error) {
-			return catalog.CourseDetail{
-				CourseSummary: catalog.CourseSummary{CourseRef: catalog.CourseRef{ID: id}},
-				Lessons:       []catalog.Activity{}, PastLessons: []catalog.PastLesson{}, Homeworks: []struct{}{},
+		course: func(id string) (service.CourseDetail, error) {
+			return service.CourseDetail{
+				CourseSummary: service.CourseSummary{Course: domain.Course{CourseRef: domain.CourseRef{ID: id}}},
+				Lessons:       []service.Activity{}, PastLessons: []service.PastLesson{}, Homeworks: []struct{}{},
 			}, nil
 		},
-		club: func(id string) (catalog.ClubDetail, error) {
+		club: func(id string) (service.ClubDetail, error) {
 			if id != "test-club" {
 				t.Fatalf("unexpected club ID %q", id)
 			}
-			session := &catalog.Session{ID: "event-1", StartsAt: start, EndsAt: start.Add(time.Hour)}
-			return catalog.ClubDetail{
-				Club:      catalog.Club{ID: id, Tags: []string{}},
-				NextEvent: &catalog.Activity{ID: "event", Session: session, Tags: []string{}},
+			session := &domain.Session{ID: "event-1", StartsAt: start, EndsAt: start.Add(time.Hour)}
+			return service.ClubDetail{
+				Club:      domain.Club{ID: id, Tags: []string{}},
+				NextEvent: &service.Activity{Activity: domain.Activity{ID: "event", Tags: []string{}}, Session: session},
 			}, nil
 		},
-		similar: func(id string, limit int) ([]catalog.Activity, error) {
+		similar: func(id string, limit int) ([]service.Activity, error) {
 			want := map[string]int{"course": 3, "custom": 12}
 			if limit != want[id] {
 				t.Fatalf("unexpected similar args %q, %d", id, limit)
 			}
-			return []catalog.Activity{}, nil
+			return []service.Activity{}, nil
 		},
-	}, nil, nil, auth.Verifier{})
+	}, nil, nil, nil, auth.Verifier{})
 
 	assertJSON := func(path string, want map[string]any) {
 		t.Helper()
@@ -151,19 +150,19 @@ func TestCatalogHTTP(t *testing.T) {
 
 func TestCatalogHTTPErrors(t *testing.T) {
 	router := NewRouter(nil, catalogStub{
-		list: func(_, _, _ string) (catalog.Listing, error) {
-			return catalog.Listing{}, catalog.ErrUnavailable
+		list: func(_, _, _ string) (service.Listing, error) {
+			return service.Listing{}, service.ErrCatalogUnavailable
 		},
-		activity: func(id string) (catalog.ActivityDetail, error) {
+		activity: func(id string) (service.ActivityDetail, error) {
 			if id == "broken" {
-				return catalog.ActivityDetail{}, errors.New("private PostgreSQL error")
+				return service.ActivityDetail{}, errors.New("private PostgreSQL error")
 			}
-			return catalog.ActivityDetail{}, catalog.ErrNotFound
+			return service.ActivityDetail{}, domain.ErrResourceNotFound
 		},
-		course:  func(string) (catalog.CourseDetail, error) { return catalog.CourseDetail{}, catalog.ErrNotFound },
-		club:    func(string) (catalog.ClubDetail, error) { return catalog.ClubDetail{}, catalog.ErrNotFound },
-		similar: func(string, int) ([]catalog.Activity, error) { return nil, catalog.ErrNotFound },
-	}, nil, nil, auth.Verifier{})
+		course:  func(string) (service.CourseDetail, error) { return service.CourseDetail{}, domain.ErrResourceNotFound },
+		club:    func(string) (service.ClubDetail, error) { return service.ClubDetail{}, domain.ErrResourceNotFound },
+		similar: func(string, int) ([]service.Activity, error) { return nil, domain.ErrResourceNotFound },
+	}, nil, nil, nil, auth.Verifier{})
 	for _, tc := range []struct {
 		path, header string
 		status       int
@@ -212,7 +211,7 @@ func TestCatalogHTTPErrors(t *testing.T) {
 
 func TestViewerPlanAlias(t *testing.T) {
 	for _, saved := range []bool{false, true} {
-		raw, err := json.Marshal(catalog.Viewer{Saved: saved})
+		raw, err := json.Marshal(toActivityResponse(service.Activity{Activity: domain.Activity{Viewer: domain.ActivityViewer{Saved: saved}}}).Viewer)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -223,5 +222,25 @@ func TestViewerPlanAlias(t *testing.T) {
 		if fields["saved"] != saved || fields["planned"] != saved {
 			t.Fatalf("saved and planned differ: %s", raw)
 		}
+	}
+}
+
+func TestCatalogOptionalContentResponses(t *testing.T) {
+	finder := &service.TeamFinder{Title: "Команда", Description: "Объявления", URL: "https://example.test/teams"}
+	listing := toListingResponse(service.Listing{
+		TeamFinder: finder,
+		Wins: &service.Wins{
+			SourceURL: "https://example.test/results", PrizeResults: 1, Since: 2026,
+			Latest: []service.WinResult{{Event: "Хакатон", Track: "Go", Team: "Команда", Place: 1}},
+		},
+	})
+	detail := toActivityDetailResponse(service.ActivityDetail{TeamFinder: finder, GuestPass: true})
+	if listing.TeamFinder == nil || detail.TeamFinder == nil || *listing.TeamFinder != *detail.TeamFinder ||
+		listing.TeamFinder.URL != finder.URL || !detail.GuestPass {
+		t.Fatalf("catalog and activity optional content: %+v, %+v", listing.TeamFinder, detail.TeamFinder)
+	}
+	if listing.Wins == nil || listing.Wins.SourceURL != "https://example.test/results" ||
+		listing.Wins.PrizeResults != 1 || len(listing.Wins.Latest) != 1 || listing.Wins.Latest[0].Place != 1 {
+		t.Fatalf("wins: %+v", listing.Wins)
 	}
 }

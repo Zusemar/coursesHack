@@ -10,6 +10,7 @@ import (
 	_ "time/tzdata" // Include Europe/Moscow in the minimal runtime image.
 
 	"github.com/Zusemar/coursesHack/backend/internal/catalog"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -34,8 +35,8 @@ func mountCalendar(router chi.Router, store calendarReader) {
 		result, err := store.Calendar(ctx, start, end)
 		switch {
 		case err == nil:
-			writeAPIJSON(w, http.StatusOK, result)
-		case errors.Is(err, catalog.ErrUnavailable):
+			writeAPIJSON(w, http.StatusOK, toCalendarResponse(result))
+		case errors.Is(err, service.ErrCatalogUnavailable):
 			log.Printf("calendar: %v", err)
 			writeAPIError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "Календарь временно недоступен")
 		default:

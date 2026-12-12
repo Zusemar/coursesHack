@@ -11,16 +11,18 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Zusemar/coursesHack/backend/internal/catalog"
+	"github.com/Zusemar/coursesHack/backend/internal/auth"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/go-chi/chi/v5"
 )
 
 type catalogReader interface {
-	List(context.Context, string, string, string) (catalog.Listing, error)
-	Activity(context.Context, string) (catalog.ActivityDetail, error)
-	Course(context.Context, string) (catalog.CourseDetail, error)
-	Club(context.Context, string) (catalog.ClubDetail, error)
-	Similar(context.Context, string, int) ([]catalog.Activity, error)
+	List(context.Context, int64, string, string, string) (service.Listing, error)
+	Activity(context.Context, int64, string) (service.ActivityDetail, error)
+	Course(context.Context, int64, string) (service.CourseDetail, error)
+	Club(context.Context, int64, string) (service.ClubDetail, error)
+	Similar(context.Context, int64, string, int) ([]service.Activity, error)
 }
 
 var (
@@ -37,31 +39,35 @@ func mountCatalog(router chi.Router, store catalogReader) {
 		q, category, scope := query.Get("q"), query.Get("category"), query.Get("scope")
 		if len(query["q"]) > 1 || len(query["category"]) > 1 || len(query["scope"]) > 1 ||
 			(scope != "" && scope != "misis" && scope != "external") ||
-			!utf8.ValidString(q) || utf8.RuneCountInString(q) > 120 || !catalog.ValidCategory(category) {
+			!utf8.ValidString(q) || utf8.RuneCountInString(q) > 120 || !service.ValidCategory(category) {
 			return nil, errInvalidArgument
 		}
-		return store.List(ctx, q, category, scope)
+		result, err := store.List(ctx, auth.FromContext(ctx).ID, q, category, scope)
+		return toListingResponse(result), err
 	}))
 	router.Get("/api/courses/{courseId}", catalogHandler(func(ctx context.Context, r *http.Request, _ url.Values) (any, error) {
 		id, err := resourceID(r, "courseId")
 		if err != nil {
 			return nil, err
 		}
-		return store.Course(ctx, id)
+		result, err := store.Course(ctx, auth.FromContext(ctx).ID, id)
+		return toCourseDetailResponse(result), err
 	}))
 	router.Get("/api/activities/{activityId}", catalogHandler(func(ctx context.Context, r *http.Request, _ url.Values) (any, error) {
 		id, err := resourceID(r, "activityId")
 		if err != nil {
 			return nil, err
 		}
-		return store.Activity(ctx, id)
+		result, err := store.Activity(ctx, auth.FromContext(ctx).ID, id)
+		return toActivityDetailResponse(result), err
 	}))
 	router.Get("/api/clubs/{clubId}", catalogHandler(func(ctx context.Context, r *http.Request, _ url.Values) (any, error) {
 		id, err := resourceID(r, "clubId")
 		if err != nil {
 			return nil, err
 		}
-		return store.Club(ctx, id)
+		result, err := store.Club(ctx, auth.FromContext(ctx).ID, id)
+		return toClubDetailResponse(result), err
 	}))
 	router.Get("/api/activities/{activityId}/similar", catalogHandler(func(ctx context.Context, r *http.Request, query url.Values) (any, error) {
 		id, err := resourceID(r, "activityId")
@@ -76,7 +82,8 @@ func mountCatalog(router chi.Router, store catalogReader) {
 				return nil, errInvalidArgument
 			}
 		}
-		return store.Similar(ctx, id, limit)
+		result, err := store.Similar(ctx, auth.FromContext(ctx).ID, id, limit)
+		return mapResponses(result, toActivityResponse), err
 	}))
 }
 
@@ -103,9 +110,9 @@ func catalogHandler(read readCatalog) http.HandlerFunc {
 			writeAPIJSON(w, http.StatusOK, result)
 		case errors.Is(err, errInvalidArgument):
 			writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Некорректный параметр запроса")
-		case errors.Is(err, catalog.ErrNotFound):
+		case errors.Is(err, domain.ErrResourceNotFound):
 			writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "Карточка не найдена")
-		case errors.Is(err, catalog.ErrUnavailable):
+		case errors.Is(err, service.ErrCatalogUnavailable):
 			log.Printf("catalog: %v", err)
 			writeAPIError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "Каталог временно недоступен")
 		default:
