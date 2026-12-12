@@ -150,7 +150,7 @@ func TestProfileRequestValidation(t *testing.T) {
 }
 
 func TestOnboardingRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, nil, nil, testAuthenticator(testBotToken, ""))
+	router := NewRouter(nil, nil, nil, service.NewProfile(nil), nil, testAuthenticator(testBotToken, ""))
 	header := signedIdentity(domain.Identity{ID: 309, FirstName: "Тест"}, time.Now())
 	for _, path := range []string{"/api/me/onboarding", "/api/me/onboarding/step", "/api/me/education"} {
 		requireAPIError(t, profileRequest(router, "PUT", path, "", ""), 401, "AUTH_REQUIRED")
@@ -160,6 +160,9 @@ func TestOnboardingRequestValidation(t *testing.T) {
 	for _, tc := range []struct{ path, body string }{
 		{"onboarding/step", `{"step":"done"}`},
 		{"onboarding", `{"fromMisis":true}`},
+		{"onboarding", `{"skip":true,"interests":[]}`},
+		{"education", `{"fromMisis":true,"institute":"x\u0000"}`},
+		{"education", `{"fromMisis":true,"group":"IT-25-1"}`},
 		{"onboarding", `{"interests":[],"fromMisis":null}`},
 		{"onboarding", `{"interests":[""],"fromMisis":false}`},
 		{"education", `{"fromMisis":"false"}`},
@@ -173,6 +176,17 @@ func TestOnboardingRequestValidation(t *testing.T) {
 }
 
 func postgresTestConfig(t *testing.T, env, schemaPrefix string) *pgxpool.Config {
+	t.Helper()
+	cfg := postgresTestSchema(t, env, schemaPrefix)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := migrations.Up(ctx, cfg.ConnConfig); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+func postgresTestSchema(t *testing.T, env, schemaPrefix string) *pgxpool.Config {
 	t.Helper()
 	dsn := os.Getenv(env)
 	if dsn == "" {
@@ -203,9 +217,6 @@ func postgresTestConfig(t *testing.T, env, schemaPrefix string) *pgxpool.Config 
 		}
 	})
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	if err := migrations.Up(ctx, cfg.ConnConfig); err != nil {
-		t.Fatal(err)
-	}
 	return cfg
 }
 
@@ -272,7 +283,7 @@ func TestPostgresProfile(t *testing.T) {
 		t.Fatalf("public routes must not create users: count=%d err=%v", count, err)
 	}
 	response := profileRequest(router, "GET", "/api/me", "", "", oldLogin)
-	const expectedProfile = `{"id":"4294967300","firstName":"Тест","lastName":"Первый","role":"Участник ITAM","interests":[],"onboarded":false,"onboardingStep":"welcome","fromMisis":true,"university":""}`
+	const expectedProfile = `{"id":"4294967300","firstName":"Тест","lastName":"Первый","role":"Участник ITAM","interests":[],"onboarded":false,"onboardingStep":"welcome","fromMisis":true,"university":"","institute":null,"group":""}`
 	var actual, expected map[string]any
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &actual) != nil ||
 		json.Unmarshal([]byte(expectedProfile), &expected) != nil || !reflect.DeepEqual(actual, expected) {

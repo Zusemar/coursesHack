@@ -28,14 +28,18 @@ const savedPath = id => `${activityPath(id)}/saved/me`;
 const enrollmentPath = id => `${coursePath(id)}/enrollment`;
 
 export const getMe = () => request('/api/me');
+export const listInstitutes = () => request('/api/institutes');
 export const listInterestOptions = () => request('/api/interest-options');
 export const setInterests = interests => request('/api/me/interests', { method: 'PUT', body: { interests } });
-export const advanceOnboarding = () => request('/api/me/onboarding/step', { method: 'PUT', body: { step: 'interests' } });
-export const completeOnboarding = ({ interests, fromMisis, university }) => request('/api/me/onboarding', {
-  method: 'PUT', body: { interests, fromMisis, university },
+export const advanceOnboarding = interests => request('/api/me/onboarding/step', { method: 'PUT', body: { step: 'interests', interests } });
+export const completeOnboarding = ({ interests, fromMisis, university, institute, group }) => request('/api/me/onboarding', {
+  method: 'PUT', body: { interests, fromMisis, university, institute, group },
 });
-export const updateEducation = ({ fromMisis, university }) => request('/api/me/education', {
-  method: 'PUT', body: { fromMisis, university },
+export const skipOnboarding = () => request('/api/me/onboarding', {
+  method: 'PUT', body: { skip: true },
+});
+export const updateEducation = ({ fromMisis, university, institute, group }) => request('/api/me/education', {
+  method: 'PUT', body: { fromMisis, university, institute, group },
 });
 
 export const getHome = () => request('/api/home');

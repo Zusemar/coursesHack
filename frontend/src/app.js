@@ -941,7 +941,7 @@ async function renderProfile(token) {
     <div class="section-head"><h2>Интересы</h2><button class="more" type="button" data-action="interests">Изменить ${icons.arrowRight(16)}</button></div>
     <div class="chips wrap">${user.interests.length ? user.interests.map(item => `<span class="chip lavender">${esc(item)}</span>`).join('') : '<button class="chip" type="button" data-action="interests">+ Добавить</button>'}</div>
     <div class="section-head"><h2>Где учусь</h2><button class="more" type="button" data-action="education">Изменить ${icons.arrowRight(16)}</button></div>
-    <p class="muted">${user.fromMisis ? 'В профиле указано: НИТУ МИСИС' : esc(user.university || 'Другой вуз')}${api.isMock && user.institute ? ` · ${esc(user.institute.title)}` : ''}${api.isMock && user.group ? ` · группа ${esc(user.group)}` : ''}</p>
+    <p class="muted">${user.fromMisis ? 'В профиле указано: НИТУ МИСИС' : esc(user.university || 'Другой вуз')}${user.institute ? ` · ${esc(user.institute.title)}` : ''}${user.group ? ` · группа ${esc(user.group)}` : ''}</p>
     ${api.isMock ? `<div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.sparkle(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
     <button class="link center" type="button" data-action="reset">Сбросить демо-данные</button>` : ''}`);
 }
@@ -1462,15 +1462,17 @@ const normalizeGroup = value => value.trim().toLocaleUpperCase('ru').replace(/[\
 function educationFields({ fromMisis, university, institute, group = '' }, institutes) {
   return `
     <div class="study ${fromMisis ? '' : 'hidden'}" data-institute>
-      <fieldset class="institutes" ${api.isMock ? '' : 'disabled'}>
+      <fieldset class="institutes">
         <legend>Институт</legend>
-        <div class="chips wrap">${institutes.map(item => `<label class="chip pick"><input type="radio" name="institute" value="${esc(item.id)}" ${institute?.id === item.id ? 'checked' : ''}><span>${esc(item.short)}</span></label>`).join('')}</div>
+        <div class="chips wrap">${institutes.map(item => `<label class="chip pick"><input type="radio" name="institute" value="${esc(item.id)}" ${institute?.id === item.id ? 'checked' : ''}><span>${esc(item.short)}</span></label>`).join('')}
+          <label class="chip pick"><input type="radio" name="institute" value="" ${institute ? '' : 'checked'}><span>Не указан</span></label>
+        </div>
         <small class="hint small" data-institute-title>${esc(institutes.find(item => item.id === institute?.id)?.title ?? '')}</small>
       </fieldset>
       <label class="field" data-group-field>
         <span>Академическая группа</span>
-        <input name="group" value="${esc(group)}" placeholder="БИВТ-25-15" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" maxlength="14" aria-describedby="group-hint" ${api.isMock ? '' : 'disabled'}>
-        <small class="hint small" id="group-hint" data-group-hint>${api.isMock ? 'Демо. Формат группы: БИВТ-25-15. Можно указать позже.' : 'Сохранение института и группы пока недоступно.'}</small>
+        <input name="group" value="${esc(group)}" placeholder="БИВТ-25-15" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-describedby="group-hint">
+        <small class="hint small" id="group-hint" data-group-hint>Как в расписании МИСИС. Можно указать позже.</small>
       </label>
     </div>
     <label class="choice check">
@@ -1485,7 +1487,6 @@ function bindEducation(form, institutes) {
     form.querySelector('[data-university]').classList.toggle('hidden', !form.notMisis.checked);
     form.querySelector('[data-institute]').classList.toggle('hidden', form.notMisis.checked);
   });
-  if (!api.isMock) return;
   form.querySelectorAll('input[name="institute"]').forEach(input => input.addEventListener('change', () => {
     form.querySelector('[data-institute-title]').textContent = institutes.find(item => item.id === input.value)?.title ?? '';
     haptic('light');
@@ -1507,23 +1508,18 @@ function bindEducation(form, institutes) {
 }
 function educationValue(form) {
   const value = { fromMisis: !form.notMisis.checked, university: form.university.value };
-  if (!api.isMock) return value;
+  if (!value.fromMisis) return value;
   return { ...value, institute: form.querySelector('input[name="institute"]:checked')?.value ?? '', group: normalizeGroup(form.group.value) };
 }
 
-const listDemoInstitutes = () => api.isMock ? api.listInstitutes() : [];
-
 async function renderWelcome(token, { user: currentUser, destination } = {}) {
-  const [user, options, institutes] = await Promise.all([currentUser ?? api.getMe(), api.listInterestOptions(), listDemoInstitutes()]);
+  const [user, options, institutes] = await Promise.all([currentUser ?? api.getMe(), api.listInterestOptions(), api.listInstitutes()]);
   if (token !== ui.token) return;
-  const draftKey = `itam.onboarding.interests.${user.id}`;
-  let draft;
   if (!api.isMock) {
-    try { draft = JSON.parse(sessionStorage.getItem(draftKey)); } catch { /* Черновик необязателен. */ }
     document.body.dataset.screen = 'welcome';
     setBackButton(false);
   }
-  const selected = new Set((Array.isArray(draft) ? draft : user.interests).filter(item => options.includes(item)));
+  const selected = new Set(user.interests.filter(item => options.includes(item)));
   page(`
     <form class="welcome form" id="welcome-form" novalidate data-step="1">
       <header class="welcome-top">
@@ -1583,36 +1579,39 @@ async function renderWelcome(token, { user: currentUser, destination } = {}) {
   show(!api.isMock && user.onboardingStep === 'interests' ? 2 : 1);
   const save = async skipStep => {
     if (saving) return;
-    if (step === 2 && !skipStep && form.checkGroup && !form.checkGroup()) { form.group.focus(); return; }
+    if (step === 2 && !skipStep && !form.checkGroup()) { form.group.focus(); return; }
     saving = true;
     buttons.forEach(button => { button.disabled = true; });
     notice.hidden = true;
     try {
       if (step === 1) {
         if (!api.isMock) {
-          if (ui.httpUser.onboardingStep === 'welcome') ui.httpUser = await api.advanceOnboarding();
+          ui.httpUser = await api.advanceOnboarding([...selected]);
+          if (!form.isConnected) return;
           if (ui.httpUser.onboarded) {
             go(destination || '#/', { replace: true });
             return;
           }
-          // Сервер хранит шаг, черновик выбора остаётся в текущей вкладке.
-          try { sessionStorage.setItem(draftKey, JSON.stringify([...selected])); } catch { /* Продолжаем без черновика. */ }
         }
         show(2);
         return;
       }
-      const study = skipStep ? { fromMisis: user.fromMisis, university: user.university } : educationValue(form);
-      const updated = await api.completeOnboarding({ interests: [...selected], ...study });
-      if (!api.isMock) {
-        ui.httpUser = updated;
-        try { sessionStorage.removeItem(draftKey); } catch { /* Черновик необязателен. */ }
+      let updated;
+      if (skipStep && !api.isMock) {
+        updated = await api.skipOnboarding();
+      } else {
+        const study = skipStep
+          ? { fromMisis: user.fromMisis, university: user.university, institute: user.institute?.id, group: user.group }
+          : educationValue(form);
+        updated = await api.completeOnboarding({ interests: [...selected], ...study });
       }
+      if (!api.isMock) ui.httpUser = updated;
       if (!form.isConnected) return;
       ui.onboarded = true;
       haptic('success');
-      if (selected.size) toast('Подборка на главной');
+      if (updated.interests.length) toast('Подборка на главной');
       ui.depth = 0;
-      go(destination || (!api.isMock && skipStep && !selected.size ? '#/catalog' : '#/'), { replace: true });
+      go(destination || (!api.isMock && skipStep && !updated.interests.length ? '#/catalog' : '#/'), { replace: true });
     } catch (error) {
       notice.textContent = error.message;
       notice.hidden = false;
@@ -1632,7 +1631,7 @@ async function renderWelcome(token, { user: currentUser, destination } = {}) {
 
 // Профиль: где учусь
 async function openEducation() {
-  const [user, institutes] = await Promise.all([api.getMe(), listDemoInstitutes()]);
+  const [user, institutes] = await Promise.all([api.getMe(), api.listInstitutes()]);
   const dialog = openSheet(`
     <form class="sheet-body form" method="dialog" novalidate>
       <div class="sheet-head"><strong>Где учусь</strong><button class="icon" type="button" data-close aria-label="Закрыть">${icons.close(20)}</button></div>
@@ -1646,7 +1645,7 @@ async function openEducation() {
     event.preventDefault();
     const submit = form.querySelector('[type="submit"]');
     if (submit.disabled) return;
-    if (form.checkGroup && !form.checkGroup()) { form.group.focus(); return; }
+    if (!form.checkGroup()) { form.group.focus(); return; }
     const notice = form.querySelector('[role="alert"]');
     submit.disabled = true;
     notice.hidden = true;

@@ -26,9 +26,11 @@ type interestsRequest struct {
 
 type onboardingStepRequest struct {
 	Step string `json:"step"`
+	interestsRequest
 }
 
 type onboardingRequest struct {
+	Skip bool `json:"skip"`
 	educationRequest
 	interestsRequest
 }

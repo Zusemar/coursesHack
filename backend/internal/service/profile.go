@@ -14,10 +14,11 @@ var ErrProfileUnavailable = errors.New("profile store unavailable")
 type profileRepository interface {
 	Me(context.Context, domain.Identity) (domain.Profile, error)
 	Options(context.Context) ([]string, error)
+	Institutes(context.Context) ([]domain.Institute, error)
 	SetInterests(context.Context, domain.Identity, []string) ([]string, error)
-	StartOnboardingInterests(context.Context, domain.Identity) (domain.Profile, error)
-	CompleteOnboarding(context.Context, domain.Identity, []string, domain.Education) (domain.Profile, error)
-	SetEducation(context.Context, domain.Identity, domain.Education) (domain.Profile, error)
+	AdvanceOnboarding(context.Context, domain.Identity, []string) (domain.Profile, error)
+	CompleteOnboarding(context.Context, domain.Identity, []string, *domain.EducationUpdate) (domain.Profile, error)
+	SetEducation(context.Context, domain.Identity, domain.EducationUpdate) (domain.Profile, error)
 }
 
 type Profile struct {
@@ -45,23 +46,32 @@ func (s *Profile) SetInterests(ctx context.Context, identity domain.Identity, la
 	return s.repository.SetInterests(ctx, identity, labels)
 }
 
-func (s *Profile) StartOnboardingInterests(ctx context.Context, identity domain.Identity) (ProfileView, error) {
-	return profileView(s.repository.StartOnboardingInterests(ctx, identity))
+func (s *Profile) Institutes(ctx context.Context) ([]domain.Institute, error) {
+	return s.repository.Institutes(ctx)
 }
 
-func (s *Profile) CompleteOnboarding(ctx context.Context, identity domain.Identity, labels []string, education domain.Education) (ProfileView, error) {
-	return profileView(s.repository.CompleteOnboarding(ctx, identity, labels, normalizeEducation(education)))
+func (s *Profile) AdvanceOnboarding(ctx context.Context, identity domain.Identity, labels []string) (ProfileView, error) {
+	return profileView(s.repository.AdvanceOnboarding(ctx, identity, labels))
 }
 
-func (s *Profile) SetEducation(ctx context.Context, identity domain.Identity, education domain.Education) (ProfileView, error) {
-	return profileView(s.repository.SetEducation(ctx, identity, normalizeEducation(education)))
-}
-
-func normalizeEducation(education domain.Education) domain.Education {
-	if education.FromMisis {
-		education.University = ""
+func (s *Profile) CompleteOnboarding(ctx context.Context, identity domain.Identity, labels []string, education domain.EducationUpdate) (ProfileView, error) {
+	normalized, err := education.Normalize()
+	if err != nil {
+		return ProfileView{}, err
 	}
-	return education
+	return profileView(s.repository.CompleteOnboarding(ctx, identity, labels, &normalized))
+}
+
+func (s *Profile) SkipOnboarding(ctx context.Context, identity domain.Identity) (ProfileView, error) {
+	return profileView(s.repository.CompleteOnboarding(ctx, identity, nil, nil))
+}
+
+func (s *Profile) SetEducation(ctx context.Context, identity domain.Identity, education domain.EducationUpdate) (ProfileView, error) {
+	normalized, err := education.Normalize()
+	if err != nil {
+		return ProfileView{}, err
+	}
+	return profileView(s.repository.SetEducation(ctx, identity, normalized))
 }
 
 func profileView(profile domain.Profile, err error) (ProfileView, error) {

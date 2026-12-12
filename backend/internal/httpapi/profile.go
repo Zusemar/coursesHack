@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"github.com/Zusemar/coursesHack/backend/internal/service"
@@ -18,24 +17,29 @@ import (
 type profileService interface {
 	Me(context.Context, domain.Identity) (service.ProfileView, error)
 	Options(context.Context) ([]string, error)
+	Institutes(context.Context) ([]domain.Institute, error)
 	SetInterests(context.Context, domain.Identity, []string) ([]string, error)
-	StartOnboardingInterests(context.Context, domain.Identity) (service.ProfileView, error)
-	CompleteOnboarding(context.Context, domain.Identity, []string, domain.Education) (service.ProfileView, error)
-	SetEducation(context.Context, domain.Identity, domain.Education) (service.ProfileView, error)
+	AdvanceOnboarding(context.Context, domain.Identity, []string) (service.ProfileView, error)
+	CompleteOnboarding(context.Context, domain.Identity, []string, domain.EducationUpdate) (service.ProfileView, error)
+	SetEducation(context.Context, domain.Identity, domain.EducationUpdate) (service.ProfileView, error)
+	SkipOnboarding(context.Context, domain.Identity) (service.ProfileView, error)
 }
 
 type educationRequest struct {
-	FromMisis  *bool  `json:"fromMisis"`
-	University string `json:"university"`
+	FromMisis  *bool   `json:"fromMisis"`
+	University string  `json:"university"`
+	Institute  *string `json:"institute"`
+	Group      *string `json:"group"`
 }
 
-func (body educationRequest) education(w http.ResponseWriter) (domain.Education, bool) {
-	university := strings.TrimSpace(body.University)
-	if body.FromMisis == nil || strings.ContainsRune(university, 0) || utf8.RuneCountInString(university) > 120 {
-		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Укажите, учитесь ли вы в МИСИС, и название вуза до 120 символов")
-		return domain.Education{}, false
+func (body educationRequest) education(w http.ResponseWriter) (domain.EducationUpdate, bool) {
+	if body.FromMisis == nil {
+		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Укажите, учитесь ли вы в МИСИС")
+		return domain.EducationUpdate{}, false
 	}
-	return domain.Education{FromMisis: *body.FromMisis, University: university}, true
+	return domain.EducationUpdate{
+		FromMisis: *body.FromMisis, University: body.University, InstituteID: body.Institute, Group: body.Group,
+	}, true
 }
 
 func mountProfile(public, protected chi.Router, profiles profileService) {
@@ -45,6 +49,18 @@ func mountProfile(public, protected chi.Router, profiles profileService) {
 
 		options, err := profiles.Options(ctx)
 		writeProfileResult(w, options, err)
+	})
+
+	public.Get("/api/institutes", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+
+		institutes, err := profiles.Institutes(ctx)
+		result := make([]instituteResponse, 0, len(institutes))
+		for _, institute := range institutes {
+			result = append(result, newInstituteResponse(institute))
+		}
+		writeProfileResult(w, result, err)
 	})
 
 	protected.Get("/api/me", func(w http.ResponseWriter, r *http.Request) {
@@ -71,19 +87,36 @@ func mountProfile(public, protected chi.Router, profiles profileService) {
 		if !decodeOnboardingJSON(w, r, &body) {
 			return
 		}
-		if body.Step != "interests" {
+		if body.Step != string(domain.OnboardingInterests) {
 			writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Допустимый шаг: interests")
 			return
 		}
 
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
-		user, err := profiles.StartOnboardingInterests(ctx, requestIdentity(ctx))
+		if body.Interests != nil && !validateInterests(w, body.Interests) {
+			return
+		}
+		user, err := profiles.AdvanceOnboarding(ctx, requestIdentity(ctx), body.Interests)
 		writeProfileResult(w, newProfileResponse(user), err)
 	})
 	protected.Put("/api/me/onboarding", func(w http.ResponseWriter, r *http.Request) {
 		var body onboardingRequest
-		if !decodeOnboardingJSON(w, r, &body) || !validateInterests(w, body.Interests) {
+		if !decodeOnboardingJSON(w, r, &body) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		if body.Skip {
+			if body.Interests != nil || body.FromMisis != nil || body.University != "" || body.Institute != nil || body.Group != nil {
+				writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Пропуск не принимает интересы или данные об учёбе")
+				return
+			}
+			user, err := profiles.SkipOnboarding(ctx, requestIdentity(ctx))
+			writeProfileResult(w, newProfileResponse(user), err)
+			return
+		}
+		if !validateInterests(w, body.Interests) {
 			return
 		}
 		education, ok := body.education(w)
@@ -91,8 +124,6 @@ func mountProfile(public, protected chi.Router, profiles profileService) {
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
-		defer cancel()
 		user, err := profiles.CompleteOnboarding(ctx, requestIdentity(ctx), body.Interests, education)
 		writeProfileResult(w, newProfileResponse(user), err)
 	})
@@ -153,6 +184,12 @@ func writeProfileResult(w http.ResponseWriter, data any, err error) {
 		writeAPIJSON(w, http.StatusOK, data)
 	case errors.Is(err, domain.ErrUnknownInterest):
 		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Выберите значения из справочника интересов")
+	case errors.Is(err, domain.ErrUnknownInstitute):
+		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Выберите институт из справочника")
+	case errors.Is(err, domain.ErrInvalidGroup):
+		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Укажите группу в формате БИВТ-25-15")
+	case errors.Is(err, domain.ErrInvalidUniversity):
+		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Укажите название вуза до 120 символов")
 	case errors.Is(err, service.ErrProfileUnavailable):
 		log.Print("profile: PostgreSQL unavailable")
 		writeAPIError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "Профиль временно недоступен")

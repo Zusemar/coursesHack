@@ -5,10 +5,10 @@ export * from './mock-api.js';
 
 export const isMock = new URLSearchParams(globalThis.location?.search).get('api') !== 'http';
 export const {
-  getMe, listInterestOptions, setInterests, getCatalog, getActivity, getSimilar, getClub, getCourse,
+  getMe, listInstitutes, listInterestOptions, setInterests, getCatalog, getActivity, getSimilar, getClub, getCourse,
   register, cancelRegistration, enroll, leaveCourse, listMyCourses, addToPlans, removeFromPlans,
   getCalendar, getHome, getRecommendations, sendRecommendationFeedback, completeOnboarding, updateEducation,
 } = isMock ? mock : http;
 
-export const { advanceOnboarding } = http;
+export const { advanceOnboarding, skipOnboarding } = http;
 export const getCalendarWindow = isMock ? mock.getCalendar : http.getCalendarWindow;

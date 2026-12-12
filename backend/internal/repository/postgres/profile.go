@@ -2,9 +2,11 @@ package postgres
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -22,6 +24,7 @@ func (s *ProfileRepository) Me(ctx context.Context, identity domain.Identity) (d
 
 func (s *ProfileRepository) updateProfile(ctx context.Context, identity domain.Identity, update func(pgx.Tx) error) (domain.Profile, error) {
 	user := domain.Profile{ID: identity.ID}
+	var institute domain.Institute
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := upsertUser(ctx, tx, identity); err != nil {
 			return err
@@ -32,34 +35,39 @@ func (s *ProfileRepository) updateProfile(ctx context.Context, identity domain.I
 			}
 		}
 		return tx.QueryRow(ctx, `
-			SELECT first_name, last_name, onboarding_step, from_misis, university, `+interestLabels+`
-			FROM users WHERE telegram_id = $1
+			SELECT first_name, last_name, onboarding_step, from_misis, university, academic_group,
+    COALESCE(i.id, ''), COALESCE(i.short, ''), COALESCE(i.title, ''), `+interestLabels+`
+   FROM users LEFT JOIN institutes i ON i.id = users.institute_id
+   WHERE telegram_id = $1
 		`, identity.ID).Scan(&user.FirstName, &user.LastName, &user.OnboardingStep,
-			&user.Education.FromMisis, &user.Education.University, &user.Interests)
+			&user.Education.FromMisis, &user.Education.University, &user.Education.Group,
+			&institute.ID, &institute.Short, &institute.Title, &user.Interests)
 	})
 	if err != nil {
 		return domain.Profile{}, profileError(err)
 	}
+	if institute.ID != "" {
+		user.Education.Institute = &institute
+	}
 	return user, nil
 }
 
-func (s *ProfileRepository) StartOnboardingInterests(ctx context.Context, identity domain.Identity) (domain.Profile, error) {
-	return s.updateProfile(ctx, identity, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			UPDATE users SET onboarding_step = 'interests'
-			WHERE telegram_id = $1 AND onboarding_step = 'welcome'
-		`, identity.ID)
-		return err
-	})
+func (s *ProfileRepository) Institutes(ctx context.Context) ([]domain.Institute, error) {
+	rows, err := s.pool.Query(ctx, "SELECT id, short, title FROM institutes ORDER BY sort_order")
+	if err != nil {
+		return nil, profileError(err)
+	}
+	institutes, err := pgx.CollectRows(rows, pgx.RowToStructByPos[domain.Institute])
+	return institutes, profileError(err)
 }
 
-func (s *ProfileRepository) CompleteOnboarding(ctx context.Context, identity domain.Identity, labels []string, education domain.Education) (domain.Profile, error) {
+func (s *ProfileRepository) AdvanceOnboarding(ctx context.Context, identity domain.Identity, labels []string) (domain.Profile, error) {
 	return s.updateProfile(ctx, identity, func(tx pgx.Tx) error {
 		updated, err := tx.Exec(ctx, `
-			UPDATE users SET onboarding_step = 'done', from_misis = $2, university = $3
-			WHERE telegram_id = $1 AND onboarding_step <> 'done'
-		`, identity.ID, education.FromMisis, education.University)
-		if err != nil || updated.RowsAffected() == 0 {
+   UPDATE users SET onboarding_step = 'interests'
+   WHERE telegram_id = $1 AND onboarding_step <> 'done'
+  `, identity.ID)
+		if err != nil || updated.RowsAffected() == 0 || labels == nil {
 			return err
 		}
 		_, err = replaceInterests(ctx, tx, identity.ID, labels)
@@ -67,14 +75,41 @@ func (s *ProfileRepository) CompleteOnboarding(ctx context.Context, identity dom
 	})
 }
 
-func (s *ProfileRepository) SetEducation(ctx context.Context, identity domain.Identity, education domain.Education) (domain.Profile, error) {
+func (s *ProfileRepository) CompleteOnboarding(ctx context.Context, identity domain.Identity, labels []string, education *domain.EducationUpdate) (domain.Profile, error) {
 	return s.updateProfile(ctx, identity, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			UPDATE users SET from_misis = $2, university = $3
-			WHERE telegram_id = $1 AND (from_misis, university) IS DISTINCT FROM ($2, $3)
-		`, identity.ID, education.FromMisis, education.University)
+		updated, err := tx.Exec(ctx, `
+   UPDATE users SET onboarding_step = 'done'
+   WHERE telegram_id = $1 AND onboarding_step <> 'done'
+  `, identity.ID)
+		if err != nil || updated.RowsAffected() == 0 || education == nil {
+			return err
+		}
+		if err := updateEducation(ctx, tx, identity.ID, *education); err != nil {
+			return err
+		}
+		_, err = replaceInterests(ctx, tx, identity.ID, labels)
 		return err
 	})
+}
+
+func (s *ProfileRepository) SetEducation(ctx context.Context, identity domain.Identity, education domain.EducationUpdate) (domain.Profile, error) {
+	return s.updateProfile(ctx, identity, func(tx pgx.Tx) error {
+		return updateEducation(ctx, tx, identity.ID, education)
+	})
+}
+
+func updateEducation(ctx context.Context, tx pgx.Tx, userID int64, education domain.EducationUpdate) error {
+	_, err := tx.Exec(ctx, `
+  UPDATE users SET from_misis = $2, university = $3,
+   institute_id = NULLIF(COALESCE($4, institute_id), ''),
+   academic_group = COALESCE($5, academic_group)
+  WHERE telegram_id = $1
+ `, userID, education.FromMisis, education.University, education.InstituteID, education.Group)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "users_institute_fk" {
+		return domain.ErrUnknownInstitute
+	}
+	return err
 }
 
 const interestLabels = `ARRAY(

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  addToPlans, advanceOnboarding, completeOnboarding, getCalendar, getCalendarWindow, getCatalog, getHome,
-  getRecommendations, removeFromPlans, sendRecommendationFeedback, updateEducation,
+  addToPlans, advanceOnboarding, completeOnboarding, getCalendar, getCalendarWindow, getCatalog, getHome, listInstitutes,
+  getRecommendations, removeFromPlans, sendRecommendationFeedback, skipOnboarding, updateEducation,
 } from './http-api.js';
 import { lastEventDay } from '../format.js';
 
@@ -101,14 +101,31 @@ test('главная и рекомендации используют серве
   assert.ok(fetch.mock.calls.every(({ arguments: [, options] }) => options.headers.Authorization === 'tma signed-test-data'));
 });
 
-test('онбординг хранит шаг на сервере и передаёт только согласованные поля', async t => {
+test('HTTP-справочник институтов загружается с сервера', async t => {
+  const institutes = [{ id: 'ikn', short: 'ИКН', title: 'Институт компьютерных наук' }];
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(institutes));
+  const previousLocation = globalThis.location;
+  t.after(() => { globalThis.location = previousLocation; });
+  globalThis.location = { search: '?api=http' };
+  const api = await import('./index.js');
+  assert.equal(api.listInstitutes, listInstitutes);
+  assert.deepEqual(await api.listInstitutes(), institutes);
+  assert.equal(fetch.mock.calls[0].arguments[0], '/api/institutes');
+  assert.equal(fetch.mock.calls[0].arguments[1].method, 'GET');
+});
+
+test('онбординг и профиль передают шаг, пропуск и данные об учёбе', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ onboardingStep: 'done' }));
-  await advanceOnboarding();
-  await completeOnboarding({ interests: [], fromMisis: true, university: '' });
-  await updateEducation({ fromMisis: false, university: 'МФТИ', institute: 'test', group: 'test' });
+  await advanceOnboarding(['Go']);
+  await completeOnboarding({ interests: ['Go'], fromMisis: true, institute: 'ikn', group: 'БИВТ-25-15' });
+  await skipOnboarding();
+  await updateEducation({ fromMisis: true, institute: '', group: '' });
+  await updateEducation({ fromMisis: false, university: 'МФТИ' });
   assert.deepEqual(fetch.mock.calls.map(({ arguments: [path, options] }) => [path, options.method, JSON.parse(options.body)]), [
-    ['/api/me/onboarding/step', 'PUT', { step: 'interests' }],
-    ['/api/me/onboarding', 'PUT', { interests: [], fromMisis: true, university: '' }],
+    ['/api/me/onboarding/step', 'PUT', { step: 'interests', interests: ['Go'] }],
+    ['/api/me/onboarding', 'PUT', { interests: ['Go'], fromMisis: true, institute: 'ikn', group: 'БИВТ-25-15' }],
+    ['/api/me/onboarding', 'PUT', { skip: true }],
+    ['/api/me/education', 'PUT', { fromMisis: true, institute: '', group: '' }],
     ['/api/me/education', 'PUT', { fromMisis: false, university: 'МФТИ' }],
   ]);
   assert.ok(fetch.mock.calls.every(({ arguments: [, options] }) => options.headers['Content-Type'] === 'application/json'));
@@ -119,7 +136,7 @@ test('ошибка онбординга допускает повтор с те�
     if (fetch.mock.callCount() === 0) throw new TypeError('Network error');
     return Response.json({ onboarded: true, interests: ['Go'] });
   });
-  const input = { interests: ['Go'], fromMisis: true };
+  const input = { interests: ['Go'], fromMisis: true, institute: 'ikn', group: 'БИВТ-25-15' };
   await assert.rejects(completeOnboarding(input), { code: 'UNAVAILABLE' });
   assert.deepEqual(await completeOnboarding(input), { onboarded: true, interests: ['Go'] });
   assert.equal(fetch.mock.calls[0].arguments[1].body, fetch.mock.calls[1].arguments[1].body);

@@ -102,7 +102,7 @@ curl -fsS -H "$auth_header" "$api_url/home"
 curl -fsS -H "$auth_header" "$api_url/me/recommendations?limit=6"
 ```
 
-Для проверки через интерфейс откройте Mini App с `?api=http` и выберите на главной «Не интересно», затем «Вернуть». Адаптер передаёт `{"action":"not_interested"}` или `{"action":"undo"}` в `POST /api/me/recommendations/{activityId}/feedback`. Шаг первого входа сохраняется на сервере. Вуз можно изменить в профиле. [Контракт профиля](docs/API.md#профиль-и-личные-действия)
+Для проверки через интерфейс откройте Mini App с `?api=http` и выберите на главной «Не интересно», затем «Вернуть». Адаптер передаёт `{"action":"not_interested"}` или `{"action":"undo"}` в `POST /api/me/recommendations/{activityId}/feedback`. При первом входе после выбора тем открывается экран места учёбы. Шаг и темы сохраняются на сервере. Институт и группу МИСИС или название другого вуза можно изменить в профиле. Справочник доступен через `GET /api/institutes` после миграции `00008`. [Контракт профиля](docs/API.md#профиль-и-личные-действия)
 
 ## Проверки
 
@@ -118,16 +118,16 @@ CATALOG_TEST_DATABASE_URL="$DATABASE_URL" PROFILE_TEST_DATABASE_URL="$DATABASE_U
 
 Укажите локальную тестовую базу в `DATABASE_URL`. У роли должно быть право создать схему. Интеграционные тесты применяют goose в отдельных схемах и удаляют их после выполнения.
 
-Для race-прогона с PostgreSQL используйте те же пять переменных `*_TEST_DATABASE_URL` с командой `go test -race -count=1 ./...`. Проверьте в выводе `-v`, что шесть наборов `TestPostgres*` получили `PASS`. Из `frontend` запустите `node --test` для проверки HTTP-адаптера.
+Для race-прогона с PostgreSQL используйте те же пять переменных `*_TEST_DATABASE_URL` с командой `go test -race -count=1 ./...`. Проверьте в выводе `-v`, что семь наборов `TestPostgres*` получили `PASS`. Из `frontend` запустите `node --test` для проверки HTTP-адаптера.
 
 Для проверки профиля, авторизации и онбординга отдельно запустите из `backend`:
 
 ```sh
 PROFILE_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 -v ./internal/httpapi \
-  -run '^Test(AuthorizationMiddleware|ProfileRequestValidation|OnboardingRequestValidation|ProfileDatabaseErrors|PostgresProfile|PostgresOnboarding)$'
+  -run '^Test(AuthorizationMiddleware|ProfileRequestValidation|OnboardingRequestValidation|ProfileDatabaseErrors|PostgresProfile|PostgresOnboarding|PostgresEducation)$'
 ```
 
-Проверьте, что `TestPostgresProfile` и `TestPostgresOnboarding` отмечены `PASS`. Размещение кода профиля и границы транзакций описаны в [контексте проекта](docs/PROJECT_CONTEXT.md#архитектура-backend).
+Проверьте, что `TestPostgresProfile`, `TestPostgresOnboarding` и `TestPostgresEducation` отмечены `PASS`. Размещение кода профиля и границы транзакций описаны в [контексте проекта](docs/PROJECT_CONTEXT.md#архитектура-backend).
 
 Правила прямой записи проверяет `go test -count=1 ./internal/domain`. Для HTTP-проверок записи, планов, набора на курс и конкурентной регистрации запустите из `backend`:
 
