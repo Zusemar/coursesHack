@@ -2,7 +2,6 @@ package domain
 
 import (
 	"errors"
-	"time"
 )
 
 var ErrUnknownInterest = errors.New("unknown interest")
@@ -14,14 +13,6 @@ const (
 	OnboardingInterests OnboardingStep = "interests"
 	OnboardingDone      OnboardingStep = "done"
 )
-
-// ProfileIdentity comes from verified authentication and may refresh the profile name.
-type ProfileIdentity struct {
-	ID        int64
-	FirstName string
-	LastName  string
-	AuthDate  time.Time
-}
 
 type Education struct {
 	FromMisis  bool

@@ -3,11 +3,11 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -17,8 +17,8 @@ const (
 )
 
 func TestHomeRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
-	header := signedIdentity(auth.Identity{ID: 1, FirstName: "Тест"}, time.Now())
+	router := NewRouter(nil, nil, nil, nil, nil, testAuthenticator(testBotToken, ""))
+	header := signedIdentity(domain.Identity{ID: 1, FirstName: "Тест"}, time.Now())
 	feedback := recommendationsPath + "/meetup/feedback"
 	requireAPIError(t, profileRequest(router, "GET", homePath, "", "", "tma invalid"), 401, "AUTH_INVALID")
 	requireAPIError(t, profileRequest(router, "GET", homePath+"?userId=1", "", ""), 400, "INVALID_ARGUMENT")
@@ -44,9 +44,9 @@ func TestPostgresHome(t *testing.T) {
 	if _, err := pool.Exec(ctx, homeFixture); err != nil {
 		t.Fatal(err)
 	}
-	router := newTestRouter(pool, auth.NewVerifier(testBotToken, ""))
-	alice := signedIdentity(auth.Identity{ID: 2001, FirstName: "Алиса"}, time.Now())
-	bob := signedIdentity(auth.Identity{ID: 2002, FirstName: "Борис"}, time.Now())
+	router := newTestRouter(pool, testAuthenticator(testBotToken, ""))
+	alice := signedIdentity(domain.Identity{ID: 2001, FirstName: "Алиса"}, time.Now())
+	bob := signedIdentity(domain.Identity{ID: 2002, FirstName: "Борис"}, time.Now())
 
 	call := func(method, path, body, header string, want int, result any) {
 		t.Helper()

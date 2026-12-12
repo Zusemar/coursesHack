@@ -3,12 +3,12 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
-	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -24,8 +24,8 @@ func TestParticipationUnavailableResponse(t *testing.T) {
 }
 
 func TestActivityActionsRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
-	header := signedIdentity(auth.Identity{ID: 1, FirstName: "Тест"}, time.Now())
+	router := NewRouter(nil, nil, nil, nil, nil, testAuthenticator(testBotToken, ""))
+	header := signedIdentity(domain.Identity{ID: 1, FirstName: "Тест"}, time.Now())
 	for _, route := range []struct{ method, path string }{
 		{"POST", "/api/activities/activity/registrations"},
 		{"DELETE", "/api/activities/activity/registrations/me"},
@@ -67,15 +67,15 @@ func TestPostgresActivityActions(t *testing.T) {
 		return pool
 	}
 	pool := openPool()
-	verifier := auth.NewVerifier(testBotToken, "")
+	verifier := testAuthenticator(testBotToken, "")
 	router := newTestRouter(pool, verifier)
 	if _, err := pool.Exec(ctx, registrationFixture); err != nil {
 		t.Fatal(err)
 	}
 
 	now := time.Now()
-	alice := signedIdentity(auth.Identity{ID: 1001, FirstName: "Алиса"}, now)
-	bob := signedIdentity(auth.Identity{ID: 1002, FirstName: "Борис"}, now)
+	alice := signedIdentity(domain.Identity{ID: 1001, FirstName: "Алиса"}, now)
+	bob := signedIdentity(domain.Identity{ID: 1002, FirstName: "Борис"}, now)
 	do := func(method, path string, header ...string) *httptest.ResponseRecorder {
 		return profileRequest(router, method, path, "", "", header...)
 	}

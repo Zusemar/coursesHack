@@ -12,12 +12,12 @@ var ErrProfileUnavailable = errors.New("profile store unavailable")
 
 // Profile writes that return a profile read it within the same transaction.
 type profileRepository interface {
-	Me(context.Context, domain.ProfileIdentity) (domain.Profile, error)
+	Me(context.Context, domain.Identity) (domain.Profile, error)
 	Options(context.Context) ([]string, error)
-	SetInterests(context.Context, domain.ProfileIdentity, []string) ([]string, error)
-	StartOnboardingInterests(context.Context, domain.ProfileIdentity) (domain.Profile, error)
-	CompleteOnboarding(context.Context, domain.ProfileIdentity, []string, domain.Education) (domain.Profile, error)
-	SetEducation(context.Context, domain.ProfileIdentity, domain.Education) (domain.Profile, error)
+	SetInterests(context.Context, domain.Identity, []string) ([]string, error)
+	StartOnboardingInterests(context.Context, domain.Identity) (domain.Profile, error)
+	CompleteOnboarding(context.Context, domain.Identity, []string, domain.Education) (domain.Profile, error)
+	SetEducation(context.Context, domain.Identity, domain.Education) (domain.Profile, error)
 }
 
 type Profile struct {
@@ -33,7 +33,7 @@ type ProfileView struct {
 	Role string
 }
 
-func (s *Profile) Me(ctx context.Context, identity domain.ProfileIdentity) (ProfileView, error) {
+func (s *Profile) Me(ctx context.Context, identity domain.Identity) (ProfileView, error) {
 	return profileView(s.repository.Me(ctx, identity))
 }
 
@@ -41,19 +41,19 @@ func (s *Profile) Options(ctx context.Context) ([]string, error) {
 	return s.repository.Options(ctx)
 }
 
-func (s *Profile) SetInterests(ctx context.Context, identity domain.ProfileIdentity, labels []string) ([]string, error) {
+func (s *Profile) SetInterests(ctx context.Context, identity domain.Identity, labels []string) ([]string, error) {
 	return s.repository.SetInterests(ctx, identity, labels)
 }
 
-func (s *Profile) StartOnboardingInterests(ctx context.Context, identity domain.ProfileIdentity) (ProfileView, error) {
+func (s *Profile) StartOnboardingInterests(ctx context.Context, identity domain.Identity) (ProfileView, error) {
 	return profileView(s.repository.StartOnboardingInterests(ctx, identity))
 }
 
-func (s *Profile) CompleteOnboarding(ctx context.Context, identity domain.ProfileIdentity, labels []string, education domain.Education) (ProfileView, error) {
+func (s *Profile) CompleteOnboarding(ctx context.Context, identity domain.Identity, labels []string, education domain.Education) (ProfileView, error) {
 	return profileView(s.repository.CompleteOnboarding(ctx, identity, labels, normalizeEducation(education)))
 }
 
-func (s *Profile) SetEducation(ctx context.Context, identity domain.ProfileIdentity, education domain.Education) (ProfileView, error) {
+func (s *Profile) SetEducation(ctx context.Context, identity domain.Identity, education domain.Education) (ProfileView, error) {
 	return profileView(s.repository.SetEducation(ctx, identity, normalizeEducation(education)))
 }
 

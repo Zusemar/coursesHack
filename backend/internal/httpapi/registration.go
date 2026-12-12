@@ -6,53 +6,51 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"time"
 
-	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/go-chi/chi/v5"
 )
 
 type participationActions interface {
-	Register(context.Context, domain.ProfileIdentity, string) (service.RegistrationConfirmation, bool, error)
+	Register(context.Context, domain.Identity, string) (service.RegistrationConfirmation, bool, error)
 	CancelRegistration(context.Context, int64, string) error
-	SaveActivity(context.Context, domain.ProfileIdentity, string) (domain.SavedActivity, bool, error)
+	SaveActivity(context.Context, domain.Identity, string) (domain.SavedActivity, bool, error)
 	RemoveSavedActivity(context.Context, int64, string) error
-	SetEnrollment(context.Context, domain.ProfileIdentity, string, bool) (service.CourseEnrollment, error)
+	SetEnrollment(context.Context, domain.Identity, string, bool) (service.CourseEnrollment, error)
 }
 
 type myCoursesReader interface {
 	MyCourses(context.Context, int64) ([]service.MyCourse, error)
 }
 
-type activityAction func(context.Context, auth.Identity, string) (body any, status int, err error)
+type activityAction func(context.Context, domain.Identity, string) (body any, status int, err error)
 
 func mountActivityActions(router chi.Router, participation participationActions, courses myCoursesReader) {
 	router.Post("/api/activities/{activityId}/registrations", activityActionHandler("activityId",
-		func(ctx context.Context, user auth.Identity, id string) (any, int, error) {
-			record, created, err := participation.Register(ctx, domain.ProfileIdentity(user), id)
+		func(ctx context.Context, user domain.Identity, id string) (any, int, error) {
+			record, created, err := participation.Register(ctx, user, id)
 			return registrationResponse{
 				ID: record.ID, ActivityID: record.ActivityID, Status: record.Status, CreatedAt: record.CreatedAt,
 			}, creationStatus(created), err
 		}))
 	router.Delete("/api/activities/{activityId}/registrations/me", activityActionHandler("activityId",
-		func(ctx context.Context, user auth.Identity, id string) (any, int, error) {
+		func(ctx context.Context, user domain.Identity, id string) (any, int, error) {
 			return removedLink(participation.CancelRegistration(ctx, user.ID, id))
 		}))
 	router.Put("/api/activities/{activityId}/saved/me", activityActionHandler("activityId",
-		func(ctx context.Context, user auth.Identity, id string) (any, int, error) {
-			saved, created, err := participation.SaveActivity(ctx, domain.ProfileIdentity(user), id)
+		func(ctx context.Context, user domain.Identity, id string) (any, int, error) {
+			saved, created, err := participation.SaveActivity(ctx, user, id)
 			return savedActivityResponse{ActivityID: saved.ActivityID, SavedAt: saved.SavedAt}, creationStatus(created), err
 		}))
 	router.Delete("/api/activities/{activityId}/saved/me", activityActionHandler("activityId",
-		func(ctx context.Context, user auth.Identity, id string) (any, int, error) {
+		func(ctx context.Context, user domain.Identity, id string) (any, int, error) {
 			return removedLink(participation.RemoveSavedActivity(ctx, user.ID, id))
 		}))
 	router.Post("/api/courses/{courseId}/enrollment", activityActionHandler("courseId", enrollmentAction(participation, true)))
 	router.Delete("/api/courses/{courseId}/enrollment", activityActionHandler("courseId", enrollmentAction(participation, false)))
 	router.Get("/api/me/courses", activityActionHandler("",
-		func(ctx context.Context, user auth.Identity, _ string) (any, int, error) {
+		func(ctx context.Context, user domain.Identity, _ string) (any, int, error) {
 			result, err := courses.MyCourses(ctx, user.ID)
 			return myCourseResponses(result), http.StatusOK, err
 		}))
@@ -63,8 +61,8 @@ func removedLink(err error) (any, int, error) {
 }
 
 func enrollmentAction(participation participationActions, enrolled bool) activityAction {
-	return func(ctx context.Context, user auth.Identity, id string) (any, int, error) {
-		result, err := participation.SetEnrollment(ctx, domain.ProfileIdentity(user), id, enrolled)
+	return func(ctx context.Context, user domain.Identity, id string) (any, int, error) {
+		result, err := participation.SetEnrollment(ctx, user, id, enrolled)
 		return enrollmentResponse{CourseID: result.CourseID, Enrolled: result.Enrolled}, http.StatusOK, err
 	}
 }
@@ -92,9 +90,9 @@ func activityActionHandler(param string, action activityAction) http.HandlerFunc
 			}
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
-		body, status, err := action(ctx, auth.FromContext(ctx), id)
+		body, status, err := action(ctx, requestIdentity(ctx), id)
 		if err != nil {
 			writeActivityActionError(w, err)
 			return

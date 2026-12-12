@@ -1,50 +1,47 @@
-package catalog
+package service
 
 import (
 	"cmp"
 	"context"
 	"slices"
 	"time"
-
-	"github.com/Zusemar/coursesHack/backend/internal/service"
 )
 
 type Calendar struct {
 	Items     []CalendarItem
 	Deadlines []CalendarDeadline
-	Next      *service.Activity
+	Next      *Activity
 }
 
 type CalendarItem struct {
-	ID           string    `json:"id"`
-	ActivityID   string    `json:"activityId"`
-	Title        string    `json:"title"`
-	Kind         string    `json:"kind"`
-	Color        string    `json:"color"`
-	StartsAt     time.Time `json:"startsAt"`
-	EndsAt       time.Time `json:"endsAt"`
-	Building     *string   `json:"building"`
-	Room         *string   `json:"room"`
-	PreviousRoom *string   `json:"previousRoom"`
-	Mine         bool      `json:"mine"`
-	Saved        bool      `json:"saved"`
-	External     bool      `json:"external"`
-	Status       *string   `json:"status"`
+	ID           string
+	ActivityID   string
+	Title        string
+	Kind         string
+	Color        string
+	StartsAt     time.Time
+	EndsAt       time.Time
+	Building     *string
+	Room         *string
+	PreviousRoom *string
+	Mine         bool
+	Saved        bool
+	External     bool
+	Status       *string
 }
 
 type CalendarDeadline struct {
-	ID         string    `json:"id"`
-	ActivityID string    `json:"activityId"`
-	Href       string    `json:"href"`
-	Title      string    `json:"title"`
-	Kind       string    `json:"kind"`
-	Date       time.Time `json:"date"`
-	Mine       bool      `json:"mine"`
+	ID         string
+	ActivityID string
+	Title      string
+	Kind       string
+	Date       time.Time
+	Mine       bool
 }
 
-func (s *Store) Calendar(ctx context.Context, start, end time.Time) (Calendar, error) {
+func (s *StudentFeed) Calendar(ctx context.Context, viewerID int64, start, end time.Time) (Calendar, error) {
 	now := time.Now()
-	records, err := readActivities(ctx, s.db, now)
+	records, err := s.loadActivities(ctx, now, viewerID)
 	if err != nil {
 		return Calendar{}, err
 	}
@@ -85,7 +82,7 @@ func (s *Store) Calendar(ctx context.Context, start, end time.Time) (Calendar, e
 		}
 		if date := activity.Deadline; date != nil && !date.Before(start) && date.Before(end) {
 			result.Deadlines = append(result.Deadlines, CalendarDeadline{
-				ID: activity.ID + "-deadline", ActivityID: activity.ID, Href: "#/activity/" + activity.ID,
+				ID: activity.ID + "-deadline", ActivityID: activity.ID,
 				Title: activity.Title, Kind: activity.Kind, Date: *date, Mine: mine,
 			})
 		}
@@ -99,8 +96,8 @@ func (s *Store) Calendar(ctx context.Context, start, end time.Time) (Calendar, e
 	return result, nil
 }
 
-func nextRegisteredActivity(records []service.ActivityDetail, now time.Time) *service.Activity {
-	var next *service.Activity
+func nextRegisteredActivity(records []ActivityDetail, now time.Time) *Activity {
+	var next *Activity
 	for _, record := range records {
 		a := record.Activity
 		if a.Kind == "internship" || a.Viewer.Registration == nil || a.Session == nil || !a.Session.EndsAt.After(now) {

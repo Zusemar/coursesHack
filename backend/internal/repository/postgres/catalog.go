@@ -2,8 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
@@ -22,11 +20,6 @@ func NewCatalogRepository(db *pgxpool.Pool) *CatalogRepository {
 
 type querier interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
-}
-
-// ReadCatalogActivities also supplies the legacy calendar and recommendations.
-func ReadCatalogActivities(ctx context.Context, db querier, now time.Time, viewerID int64) ([]service.ActivityRecord, error) {
-	return readActivities(ctx, db, now, viewerID, activityFilter{})
 }
 
 type activityFilter struct {
@@ -79,7 +72,7 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
 		    AND ($4 = '' OR c.id = $4) AND (NOT $6 OR e.user_id IS NOT NULL)
 	`, now, filter.id, filter.clubID, filter.courseID, viewerID, filter.enrolledOnly)
 	if err != nil {
-		return nil, CatalogError("query activities", err)
+		return nil, catalogError("query activities", err)
 	}
 
 	records, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (service.ActivityRecord, error) {
@@ -118,7 +111,7 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
 		return record, nil
 	})
 	if err != nil {
-		return nil, CatalogError("read activities", err)
+		return nil, catalogError("read activities", err)
 	}
 	return records, nil
 }
@@ -131,7 +124,7 @@ func readClubs(ctx context.Context, db querier, now time.Time, id string) ([]dom
 		ORDER BY title, id
 	`, now, id)
 	if err != nil {
-		return nil, CatalogError("query clubs", err)
+		return nil, catalogError("query clubs", err)
 	}
 
 	clubs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Club, error) {
@@ -141,7 +134,7 @@ func readClubs(ctx context.Context, db querier, now time.Time, id string) ([]dom
 		return club, err
 	})
 	if err != nil {
-		return nil, CatalogError("read clubs", err)
+		return nil, catalogError("read clubs", err)
 	}
 	return clubs, nil
 }
@@ -156,7 +149,7 @@ func readCourses(ctx context.Context, db querier, now time.Time, viewerID int64,
 		ORDER BY c.title, c.id
 	`, now, id, viewerID, enrolledOnly)
 	if err != nil {
-		return nil, CatalogError("query courses", err)
+		return nil, catalogError("query courses", err)
 	}
 	courses, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Course, error) {
 		var course domain.Course
@@ -166,30 +159,21 @@ func readCourses(ctx context.Context, db querier, now time.Time, viewerID int64,
 		return course, err
 	})
 	if err != nil {
-		return nil, CatalogError("read courses", err)
+		return nil, catalogError("read courses", err)
 	}
 	return courses, nil
 }
 
-// BeginCatalogSnapshot also supplies the legacy recommendation reads.
-func BeginCatalogSnapshot(ctx context.Context, db *pgxpool.Pool) (pgx.Tx, error) {
+func beginCatalogSnapshot(ctx context.Context, db *pgxpool.Pool) (pgx.Tx, error) {
 	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return nil, CatalogError("start catalog snapshot", err)
+		return nil, catalogError("start catalog snapshot", err)
 	}
 	return tx, nil
 }
 
-// CatalogError classifies failures in catalog reads and their legacy callers.
-func CatalogError(operation string, err error) error {
-	if isUnavailable(err) {
-		err = errors.Join(service.ErrCatalogUnavailable, err)
-	}
-	return fmt.Errorf("%s: %w", operation, err)
-}
-
 func (r *CatalogRepository) LoadListing(ctx context.Context, now time.Time, viewerID int64, includeCourses bool) (service.CatalogListingData, error) {
-	tx, err := BeginCatalogSnapshot(ctx, r.db)
+	tx, err := beginCatalogSnapshot(ctx, r.db)
 	if err != nil {
 		return service.CatalogListingData{}, err
 	}
@@ -209,7 +193,7 @@ func (r *CatalogRepository) LoadListing(ctx context.Context, now time.Time, view
 			SELECT COALESCE((SELECT from_misis FROM users WHERE telegram_id = $1), true)
 		`, viewerID).Scan(&data.FromMisis)
 		if err != nil {
-			return service.CatalogListingData{}, CatalogError("read catalog viewer education", err)
+			return service.CatalogListingData{}, catalogError("read catalog viewer education", err)
 		}
 	}
 	if includeCourses {
@@ -222,7 +206,7 @@ func (r *CatalogRepository) LoadListing(ctx context.Context, now time.Time, view
 }
 
 func (r *CatalogRepository) LoadActivity(ctx context.Context, now time.Time, viewerID int64, id string) (service.ActivityRecord, bool, error) {
-	tx, err := BeginCatalogSnapshot(ctx, r.db)
+	tx, err := beginCatalogSnapshot(ctx, r.db)
 	if err != nil {
 		return service.ActivityRecord{}, false, err
 	}
@@ -252,13 +236,13 @@ func (r *CatalogRepository) LoadActivity(ctx context.Context, now time.Time, vie
 			)
 		`, viewerID, session.ID).Scan(&guestPass)
 	if err != nil {
-		return service.ActivityRecord{}, false, CatalogError("read guest pass requirement", err)
+		return service.ActivityRecord{}, false, catalogError("read guest pass requirement", err)
 	}
 	return record, guestPass, nil
 }
 
 func (r *CatalogRepository) LoadClub(ctx context.Context, now time.Time, viewerID int64, id string) (domain.Club, []service.ActivityRecord, error) {
-	tx, err := BeginCatalogSnapshot(ctx, r.db)
+	tx, err := beginCatalogSnapshot(ctx, r.db)
 	if err != nil {
 		return domain.Club{}, nil, err
 	}
@@ -276,7 +260,7 @@ func (r *CatalogRepository) LoadClub(ctx context.Context, now time.Time, viewerI
 }
 
 func (r *CatalogRepository) LoadSimilar(ctx context.Context, now time.Time, viewerID int64, id string) (service.ActivityRecord, []service.ActivityRecord, error) {
-	tx, err := BeginCatalogSnapshot(ctx, r.db)
+	tx, err := beginCatalogSnapshot(ctx, r.db)
 	if err != nil {
 		return service.ActivityRecord{}, nil, err
 	}
@@ -294,7 +278,7 @@ func (r *CatalogRepository) LoadSimilar(ctx context.Context, now time.Time, view
 }
 
 func (r *CatalogRepository) LoadCourse(ctx context.Context, now time.Time, viewerID int64, id string) (domain.Course, []service.ActivityRecord, error) {
-	tx, err := BeginCatalogSnapshot(ctx, r.db)
+	tx, err := beginCatalogSnapshot(ctx, r.db)
 	if err != nil {
 		return domain.Course{}, nil, err
 	}
@@ -312,7 +296,7 @@ func (r *CatalogRepository) LoadCourse(ctx context.Context, now time.Time, viewe
 }
 
 func (r *CatalogRepository) LoadMyCourses(ctx context.Context, now time.Time, viewerID int64) ([]domain.Course, []service.ActivityRecord, error) {
-	tx, err := BeginCatalogSnapshot(ctx, r.db)
+	tx, err := beginCatalogSnapshot(ctx, r.db)
 	if err != nil {
 		return nil, nil, err
 	}

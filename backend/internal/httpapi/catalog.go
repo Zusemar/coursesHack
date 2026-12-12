@@ -8,10 +8,8 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
-	"time"
 	"unicode/utf8"
 
-	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/go-chi/chi/v5"
@@ -42,7 +40,7 @@ func mountCatalog(router chi.Router, store catalogReader) {
 			!utf8.ValidString(q) || utf8.RuneCountInString(q) > 120 || !service.ValidCategory(category) {
 			return nil, errInvalidArgument
 		}
-		result, err := store.List(ctx, auth.FromContext(ctx).ID, q, category, scope)
+		result, err := store.List(ctx, requestIdentity(ctx).ID, q, category, scope)
 		return toListingResponse(result), err
 	}))
 	router.Get("/api/courses/{courseId}", catalogHandler(func(ctx context.Context, r *http.Request, _ url.Values) (any, error) {
@@ -50,7 +48,7 @@ func mountCatalog(router chi.Router, store catalogReader) {
 		if err != nil {
 			return nil, err
 		}
-		result, err := store.Course(ctx, auth.FromContext(ctx).ID, id)
+		result, err := store.Course(ctx, requestIdentity(ctx).ID, id)
 		return toCourseDetailResponse(result), err
 	}))
 	router.Get("/api/activities/{activityId}", catalogHandler(func(ctx context.Context, r *http.Request, _ url.Values) (any, error) {
@@ -58,7 +56,7 @@ func mountCatalog(router chi.Router, store catalogReader) {
 		if err != nil {
 			return nil, err
 		}
-		result, err := store.Activity(ctx, auth.FromContext(ctx).ID, id)
+		result, err := store.Activity(ctx, requestIdentity(ctx).ID, id)
 		return toActivityDetailResponse(result), err
 	}))
 	router.Get("/api/clubs/{clubId}", catalogHandler(func(ctx context.Context, r *http.Request, _ url.Values) (any, error) {
@@ -66,7 +64,7 @@ func mountCatalog(router chi.Router, store catalogReader) {
 		if err != nil {
 			return nil, err
 		}
-		result, err := store.Club(ctx, auth.FromContext(ctx).ID, id)
+		result, err := store.Club(ctx, requestIdentity(ctx).ID, id)
 		return toClubDetailResponse(result), err
 	}))
 	router.Get("/api/activities/{activityId}/similar", catalogHandler(func(ctx context.Context, r *http.Request, query url.Values) (any, error) {
@@ -82,7 +80,7 @@ func mountCatalog(router chi.Router, store catalogReader) {
 				return nil, errInvalidArgument
 			}
 		}
-		result, err := store.Similar(ctx, auth.FromContext(ctx).ID, id, limit)
+		result, err := store.Similar(ctx, requestIdentity(ctx).ID, id, limit)
 		return mapResponses(result, toActivityResponse), err
 	}))
 }
@@ -102,7 +100,7 @@ func catalogHandler(read readCatalog) http.HandlerFunc {
 			writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Некорректный параметр запроса")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
 		result, err := read(ctx, r, query)
 		switch {

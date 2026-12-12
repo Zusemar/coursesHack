@@ -9,13 +9,12 @@ import (
 	"time"
 	_ "time/tzdata" // Include Europe/Moscow in the minimal runtime image.
 
-	"github.com/Zusemar/coursesHack/backend/internal/catalog"
 	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/go-chi/chi/v5"
 )
 
 type calendarReader interface {
-	Calendar(ctx context.Context, start, end time.Time) (catalog.Calendar, error)
+	Calendar(ctx context.Context, viewerID int64, start, end time.Time) (service.Calendar, error)
 }
 
 func mountCalendar(router chi.Router, store calendarReader) {
@@ -30,9 +29,9 @@ func mountCalendar(router chi.Router, store calendarReader) {
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
-		result, err := store.Calendar(ctx, start, end)
+		result, err := store.Calendar(ctx, requestIdentity(ctx).ID, start, end)
 		switch {
 		case err == nil:
 			writeAPIJSON(w, http.StatusOK, toCalendarResponse(result))

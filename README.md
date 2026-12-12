@@ -43,7 +43,14 @@ go run .
 
 1. Задайте `TELEGRAM_BOT_TOKEN` в окружении backend или в локальном `.env` для Compose и примените миграции. По умолчанию `APP_ENV=production`. Пустой токен оставляет доступными гостевые запросы.
 2. Откройте frontend с параметром `?api=http`. Адаптер передаёт исходную `Telegram.WebApp.initData` в `Authorization: tma <initData>`. Для размещения используйте HTTPS и прокси `/api/…` на том же origin, что и frontend.
-3. Для гостевой проверки через локальный сервер frontend задайте `ITAM_API_UPSTREAM=http://127.0.0.1:8080` при запуске `npm start` из `frontend`. Этот режим открывает каталог, профиль, расписание и личные действия при валидном входе. Остальные экраны доступны в демонстрационном режиме. [Инструкция frontend](frontend/README.md#устройство)
+3. При запущенном backend на порту 8080 выполните из корня репозитория:
+
+   ```sh
+   cd frontend
+   ITAM_API_UPSTREAM=http://127.0.0.1:8080 npm start
+   ```
+
+   Откройте [каталог с реальным API](http://127.0.0.1:5173/?api=http#/catalog). Node-сервер проксирует `/api/…` на backend. Параметр `?api=http` перед `#` переключает клиент с моков на HTTP. Для личных сценариев откройте Mini App в Telegram с валидным `initData`. [Инструкция frontend](frontend/README.md#устройство)
 
 ### Локальная проверка вне Telegram
 
@@ -102,7 +109,7 @@ curl -fsS -H "$auth_header" "$api_url/me/recommendations?limit=6"
 ```sh
 cd backend
 go test -count=1 ./...
-go test -race ./...
+go test -race -count=1 ./...
 go vet ./...
 CATALOG_TEST_DATABASE_URL="$DATABASE_URL" PROFILE_TEST_DATABASE_URL="$DATABASE_URL" \
   REGISTRATION_TEST_DATABASE_URL="$DATABASE_URL" CALENDAR_TEST_DATABASE_URL="$DATABASE_URL" \
@@ -110,6 +117,8 @@ CATALOG_TEST_DATABASE_URL="$DATABASE_URL" PROFILE_TEST_DATABASE_URL="$DATABASE_U
 ```
 
 Укажите локальную тестовую базу в `DATABASE_URL`. У роли должно быть право создать схему. Интеграционные тесты применяют goose в отдельных схемах и удаляют их после выполнения.
+
+Для race-прогона с PostgreSQL используйте те же пять переменных `*_TEST_DATABASE_URL` с командой `go test -race -count=1 ./...`. Проверьте в выводе `-v`, что шесть наборов `TestPostgres*` получили `PASS`. Из `frontend` запустите `node --test` для проверки HTTP-адаптера.
 
 Для проверки профиля, авторизации и онбординга отдельно запустите из `backend`:
 
@@ -150,6 +159,7 @@ curl -fsS 'http://127.0.0.1:8080/api/activities/design-practice/similar?limit=3'
 ## Документация
 
 - [Реализованный HTTP API и предложения к согласованию](docs/API.md)
+- [Архитектура backend и регрессионные проверки](docs/ARCHITECTURE.md)
 - [Текущая схема PostgreSQL](docs/DATABASE.md)
 - [Приоритеты защиты, серверные задачи и решения команды](docs/plans/api-sync.md)
 - [История frontend и задачи интеграции с маршрутами](docs/plans/frontend-integration.md)

@@ -6,25 +6,22 @@ import (
 	"errors"
 	"io"
 	"log"
-	"mime"
 	"net/http"
 	"strings"
-	"time"
 	"unicode/utf8"
 
-	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/go-chi/chi/v5"
 )
 
 type profileService interface {
-	Me(context.Context, domain.ProfileIdentity) (service.ProfileView, error)
+	Me(context.Context, domain.Identity) (service.ProfileView, error)
 	Options(context.Context) ([]string, error)
-	SetInterests(context.Context, domain.ProfileIdentity, []string) ([]string, error)
-	StartOnboardingInterests(context.Context, domain.ProfileIdentity) (service.ProfileView, error)
-	CompleteOnboarding(context.Context, domain.ProfileIdentity, []string, domain.Education) (service.ProfileView, error)
-	SetEducation(context.Context, domain.ProfileIdentity, domain.Education) (service.ProfileView, error)
+	SetInterests(context.Context, domain.Identity, []string) ([]string, error)
+	StartOnboardingInterests(context.Context, domain.Identity) (service.ProfileView, error)
+	CompleteOnboarding(context.Context, domain.Identity, []string, domain.Education) (service.ProfileView, error)
+	SetEducation(context.Context, domain.Identity, domain.Education) (service.ProfileView, error)
 }
 
 type educationRequest struct {
@@ -41,41 +38,36 @@ func (body educationRequest) education(w http.ResponseWriter) (domain.Education,
 	return domain.Education{FromMisis: *body.FromMisis, University: university}, true
 }
 
-func mountProfile(router chi.Router, verifier auth.Verifier, profiles profileService) {
-	router.With(authorize(verifier, false)).Get("/api/interest-options", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+func mountProfile(public, protected chi.Router, profiles profileService) {
+	public.Get("/api/interest-options", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
 
 		options, err := profiles.Options(ctx)
 		writeProfileResult(w, options, err)
 	})
 
-	protected := router.With(authorize(verifier, true))
 	protected.Get("/api/me", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
 
-		user, err := profiles.Me(ctx, domain.ProfileIdentity(auth.FromContext(ctx)))
+		user, err := profiles.Me(ctx, requestIdentity(ctx))
 		writeProfileResult(w, newProfileResponse(user), err)
 	})
 	protected.Put("/api/me/interests", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Interests []string `json:"interests"`
-		}
+		var body interestsRequest
 		if !decodeProfileJSON(w, r, &body) || !validateInterests(w, body.Interests) {
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
 
-		saved, err := profiles.SetInterests(ctx, domain.ProfileIdentity(auth.FromContext(ctx)), body.Interests)
+		saved, err := profiles.SetInterests(ctx, requestIdentity(ctx), body.Interests)
 		writeProfileResult(w, saved, err)
 	})
 	protected.Put("/api/me/onboarding/step", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Step string `json:"step"`
-		}
+		var body onboardingStepRequest
 		if !decodeOnboardingJSON(w, r, &body) {
 			return
 		}
@@ -84,16 +76,13 @@ func mountProfile(router chi.Router, verifier auth.Verifier, profiles profileSer
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
-		user, err := profiles.StartOnboardingInterests(ctx, domain.ProfileIdentity(auth.FromContext(ctx)))
+		user, err := profiles.StartOnboardingInterests(ctx, requestIdentity(ctx))
 		writeProfileResult(w, newProfileResponse(user), err)
 	})
 	protected.Put("/api/me/onboarding", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			educationRequest
-			Interests []string `json:"interests"`
-		}
+		var body onboardingRequest
 		if !decodeOnboardingJSON(w, r, &body) || !validateInterests(w, body.Interests) {
 			return
 		}
@@ -102,9 +91,9 @@ func mountProfile(router chi.Router, verifier auth.Verifier, profiles profileSer
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
-		user, err := profiles.CompleteOnboarding(ctx, domain.ProfileIdentity(auth.FromContext(ctx)), body.Interests, education)
+		user, err := profiles.CompleteOnboarding(ctx, requestIdentity(ctx), body.Interests, education)
 		writeProfileResult(w, newProfileResponse(user), err)
 	})
 	protected.Put("/api/me/education", func(w http.ResponseWriter, r *http.Request) {
@@ -117,9 +106,9 @@ func mountProfile(router chi.Router, verifier auth.Verifier, profiles profileSer
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
-		user, err := profiles.SetEducation(ctx, domain.ProfileIdentity(auth.FromContext(ctx)), education)
+		user, err := profiles.SetEducation(ctx, requestIdentity(ctx), education)
 		writeProfileResult(w, newProfileResponse(user), err)
 	})
 }
@@ -133,13 +122,10 @@ func decodeOnboardingJSON(w http.ResponseWriter, r *http.Request, dst any) bool 
 }
 
 func decodeProfileJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || contentType != "application/json" {
-		writeAPIError(w, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "Отправьте данные как application/json")
+	decoder, ok := strictJSONDecoder(w, r, 8<<10)
+	if !ok {
 		return false
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dst); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
 		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Проверьте поля JSON")
 		return false

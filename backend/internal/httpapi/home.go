@@ -4,21 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
-	"time"
 
-	"github.com/Zusemar/coursesHack/backend/internal/auth"
-	"github.com/Zusemar/coursesHack/backend/internal/catalog"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/go-chi/chi/v5"
 )
 
 type homeStore interface {
-	Home(context.Context) (catalog.Home, error)
-	Recommendations(context.Context, int) ([]catalog.Recommendation, error)
-	SetRecommendationHidden(context.Context, auth.Identity, string, bool) error
+	Home(context.Context, int64) (service.Home, error)
+	Recommendations(context.Context, int64, int) ([]service.Recommendation, error)
+	SetRecommendationHidden(context.Context, domain.Identity, string, bool) error
 }
 
 func mountHome(public, personal chi.Router, store homeStore) {
@@ -26,14 +24,14 @@ func mountHome(public, personal chi.Router, store homeStore) {
 		if len(query) != 0 || hasRequestBody(r) {
 			return nil, errInvalidArgument
 		}
-		result, err := store.Home(ctx)
+		result, err := store.Home(ctx, requestIdentity(ctx).ID)
 		return toHomeResponse(result), err
 	}))
 	personal.Get("/api/me/recommendations", catalogHandler(func(ctx context.Context, r *http.Request, query url.Values) (any, error) {
 		if hasRequestBody(r) {
 			return nil, errInvalidArgument
 		}
-		limit := catalog.HomeRecommendationLimit
+		limit := service.HomeRecommendationLimit
 		if len(query) != 0 {
 			raw := query.Get("limit")
 			var err error
@@ -42,7 +40,7 @@ func mountHome(public, personal chi.Router, store homeStore) {
 				return nil, errInvalidArgument
 			}
 		}
-		result, err := store.Recommendations(ctx, limit)
+		result, err := store.Recommendations(ctx, requestIdentity(ctx).ID, limit)
 		return mapResponses(result, toRecommendationResponse), err
 	}))
 	personal.Post("/api/me/recommendations/{activityId}/feedback", func(w http.ResponseWriter, r *http.Request) {
@@ -51,25 +49,20 @@ func mountHome(public, personal chi.Router, store homeStore) {
 			writeActivityActionError(w, errInvalidArgument)
 			return
 		}
-		contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || contentType != "application/json" {
-			writeAPIError(w, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "Отправьте данные как application/json")
+		decoder, ok := strictJSONDecoder(w, r, 1024)
+		if !ok {
 			return
 		}
-		var body struct {
-			Action string `json:"action"`
-		}
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
-		decoder.DisallowUnknownFields()
+		var body recommendationFeedbackRequest
 		if err := decoder.Decode(&body); err != nil || (body.Action != "not_interested" && body.Action != "undo") ||
 			decoder.Decode(new(json.RawMessage)) != io.EOF {
 			writeActivityActionError(w, errInvalidArgument)
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
-		result, status, err := removedLink(store.SetRecommendationHidden(ctx, auth.FromContext(ctx), id, body.Action == "not_interested"))
+		result, status, err := removedLink(store.SetRecommendationHidden(ctx, requestIdentity(ctx), id, body.Action == "not_interested"))
 		if err != nil {
 			writeActivityActionError(w, err)
 			return

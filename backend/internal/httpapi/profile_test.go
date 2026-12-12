@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -19,7 +20,6 @@ import (
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
-	"github.com/Zusemar/coursesHack/backend/internal/catalog"
 	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
 	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/Zusemar/coursesHack/backend/migrations"
@@ -29,8 +29,16 @@ import (
 
 const testBotToken = "fake-test-bot-token"
 
-func signedIdentity(user auth.Identity, at time.Time) string {
-	rawUser, _ := json.Marshal(user)
+func testAuthenticator(botToken, devToken string) service.Authenticator {
+	return service.NewAuthenticator(auth.NewTelegramVerifier(botToken), auth.NewDevVerifier(devToken))
+}
+
+func signedIdentity(user domain.Identity, at time.Time) string {
+	rawUser, _ := json.Marshal(struct {
+		ID        int64  `json:"id"`
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+	}{user.ID, user.FirstName, user.LastName})
 	fields := url.Values{"auth_date": {strconv.FormatInt(at.Unix(), 10)}, "user": {string(rawUser)}}
 	key := hmac.New(sha256.New, []byte("WebAppData"))
 	key.Write([]byte(testBotToken))
@@ -63,7 +71,7 @@ func requireAPIError(t *testing.T, res *httptest.ResponseRecorder, status int, c
 
 func TestAuthorizationMiddleware(t *testing.T) {
 	now := time.Now()
-	user := auth.Identity{ID: 309, FirstName: "Имя"}
+	user := domain.Identity{ID: 309, FirstName: "Имя"}
 	valid := signedIdentity(user, now)
 	expired := signedIdentity(user, now.Add(-25*time.Hour))
 	devToken := strings.Repeat("c", 32)
@@ -90,13 +98,13 @@ func TestAuthorizationMiddleware(t *testing.T) {
 			called := false
 			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				called = true
-				got := auth.FromContext(r.Context())
+				got := requestIdentity(r.Context())
 				if got.ID != tc.wantID {
 					t.Fatalf("unexpected identity %+v", got)
 				}
 				w.WriteHeader(http.StatusNoContent)
 			})
-			router := authorize(auth.NewVerifier(testBotToken, devToken), tc.required)(handler)
+			router := authorize(testAuthenticator(testBotToken, devToken), tc.required)(handler)
 			res := profileRequest(router, "GET", "/api/me?user_id=888", "", "", tc.headers...)
 			if tc.wantCode != "" {
 				requireAPIError(t, res, tc.wantStatus, tc.wantCode)
@@ -112,8 +120,8 @@ func TestAuthorizationMiddleware(t *testing.T) {
 }
 
 func TestProfileRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
-	header := signedIdentity(auth.Identity{ID: 309, FirstName: "Имя"}, time.Now())
+	router := NewRouter(nil, nil, nil, nil, nil, testAuthenticator(testBotToken, ""))
+	header := signedIdentity(domain.Identity{ID: 309, FirstName: "Имя"}, time.Now())
 	for _, tc := range []struct {
 		name, contentType, body string
 		status                  int
@@ -142,8 +150,8 @@ func TestProfileRequestValidation(t *testing.T) {
 }
 
 func TestOnboardingRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
-	header := signedIdentity(auth.Identity{ID: 309, FirstName: "Тест"}, time.Now())
+	router := NewRouter(nil, nil, nil, nil, nil, testAuthenticator(testBotToken, ""))
+	header := signedIdentity(domain.Identity{ID: 309, FirstName: "Тест"}, time.Now())
 	for _, path := range []string{"/api/me/onboarding", "/api/me/onboarding/step", "/api/me/education"} {
 		requireAPIError(t, profileRequest(router, "PUT", path, "", ""), 401, "AUTH_REQUIRED")
 		requireAPIError(t, profileRequest(router, "PUT", path, "text/plain", "{}", header), 415, "UNSUPPORTED_MEDIA_TYPE")
@@ -205,9 +213,10 @@ func newTestProfile(pool *pgxpool.Pool) *service.Profile {
 	return service.NewProfile(postgres.NewProfileRepository(pool))
 }
 
-func newTestRouter(pool *pgxpool.Pool, verifier auth.Verifier) http.Handler {
+func newTestRouter(pool *pgxpool.Pool, verifier authenticator) http.Handler {
 	participation := service.NewParticipation(postgres.NewParticipationRepository(pool))
-	return NewRouter(pool.Ping, service.NewCatalog(postgres.NewCatalogRepository(pool)), catalog.NewStore(pool), newTestProfile(pool), participation, verifier)
+	repository := postgres.NewCatalogRepository(pool)
+	return NewRouter(pool.Ping, service.NewCatalog(repository), service.NewStudentFeed(repository), newTestProfile(pool), participation, verifier)
 }
 
 func TestPostgresProfile(t *testing.T) {
@@ -221,11 +230,11 @@ func TestPostgresProfile(t *testing.T) {
 	defer pool.Close()
 
 	devToken := strings.Repeat("b", 32)
-	router := newTestRouter(pool, auth.NewVerifier(testBotToken, devToken))
+	router := newTestRouter(pool, testAuthenticator(testBotToken, devToken))
 	now := time.Now().Add(-time.Minute)
-	user := auth.Identity{ID: 4294967300, FirstName: "Тест", LastName: "Первый"}
+	user := domain.Identity{ID: 4294967300, FirstName: "Тест", LastName: "Первый"}
 	oldLogin := signedIdentity(user, now)
-	otherLogin := signedIdentity(auth.Identity{ID: 4294967301, FirstName: "Другой"}, now)
+	otherLogin := signedIdentity(domain.Identity{ID: 4294967301, FirstName: "Другой"}, now)
 	getMe := func(header string) profileResponse {
 		t.Helper()
 		res := profileRequest(router, "GET", "/api/me?user_id=4294967301", "", "", header)
@@ -314,7 +323,7 @@ func TestPostgresProfile(t *testing.T) {
 	if dev.ID != "4503599627370496" || len(dev.Interests) != 0 {
 		t.Fatalf("unexpected dev profile %+v", dev)
 	}
-	production := NewRouter(nil, nil, nil, newTestProfile(pool), nil, auth.NewVerifier(testBotToken, ""))
+	production := NewRouter(nil, nil, nil, newTestProfile(pool), nil, testAuthenticator(testBotToken, ""))
 	requireAPIError(t, profileRequest(production, "GET", "/api/me", "", "", "dev "+devToken), 401, "AUTH_INVALID")
 
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 3 {
@@ -342,11 +351,11 @@ func TestPostgresOnboarding(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	router := newTestRouter(pool, auth.NewVerifier(testBotToken, ""))
-	identity := auth.Identity{ID: 301, FirstName: "Алиса"}
+	router := newTestRouter(pool, testAuthenticator(testBotToken, ""))
+	identity := domain.Identity{ID: 301, FirstName: "Алиса"}
 	alice := signedIdentity(identity, time.Now().Add(-time.Minute))
 	aliceAgain := signedIdentity(identity, time.Now())
-	bob := signedIdentity(auth.Identity{ID: 302, FirstName: "Борис"}, time.Now())
+	bob := signedIdentity(domain.Identity{ID: 302, FirstName: "Борис"}, time.Now())
 	call := func(method, path, body, header string, result any) {
 		t.Helper()
 		headers := []string{}

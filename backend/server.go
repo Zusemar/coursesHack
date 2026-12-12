@@ -1,0 +1,59 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/Zusemar/coursesHack/backend/internal/auth"
+	"github.com/Zusemar/coursesHack/backend/internal/config"
+	"github.com/Zusemar/coursesHack/backend/internal/httpapi"
+	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func newHTTPServer(cfg config.Config, pool *pgxpool.Pool) *http.Server {
+	verifier := service.NewAuthenticator(auth.NewTelegramVerifier(cfg.TelegramBotToken), auth.NewDevVerifier(cfg.DevAuthToken))
+	profiles := service.NewProfile(postgres.NewProfileRepository(pool))
+	participation := service.NewParticipation(postgres.NewParticipationRepository(pool))
+	catalogRepository := postgres.NewCatalogRepository(pool)
+	catalogReads := service.NewCatalog(catalogRepository)
+	feed := service.NewStudentFeed(catalogRepository)
+	return &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           httpapi.NewRouter(pool.Ping, catalogReads, feed, profiles, participation, verifier),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+}
+
+func serve(ctx context.Context, server *http.Server) error {
+	serverErr := make(chan error, 1)
+	go func() {
+		log.Printf("HTTP server listening on %s", server.Addr)
+		serverErr <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serverErr:
+		return fmt.Errorf("serve HTTP: %w", err)
+	case <-ctx.Done():
+		log.Print("shutting down HTTP server")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			_ = server.Close()
+			return fmt.Errorf("shut down HTTP: %w", err)
+		}
+		if err := <-serverErr; !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("serve HTTP: %w", err)
+		}
+		return nil
+	}
+}

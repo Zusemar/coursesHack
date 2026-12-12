@@ -12,20 +12,29 @@ import (
 )
 
 func profileError(err error) error {
-	if isUnavailable(err) {
-		return errors.Join(service.ErrProfileUnavailable, err)
-	}
-	return err
+	return markUnavailable(err, service.ErrProfileUnavailable)
 }
 
 func participationError(operation string, err error) error {
+	return operationError(operation, err, service.ErrParticipationUnavailable)
+}
+
+func catalogError(operation string, err error) error {
+	return operationError(operation, err, service.ErrCatalogUnavailable)
+}
+
+func operationError(operation string, err, unavailable error) error {
 	if err == nil {
 		return nil
 	}
+	return fmt.Errorf("%s: %w", operation, markUnavailable(err, unavailable))
+}
+
+func markUnavailable(err, unavailable error) error {
 	if isUnavailable(err) {
-		err = errors.Join(service.ErrParticipationUnavailable, err)
+		return errors.Join(unavailable, err)
 	}
-	return fmt.Errorf("%s: %w", operation, err)
+	return err
 }
 
 func isUnavailable(err error) bool {

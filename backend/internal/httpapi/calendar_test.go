@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zusemar/coursesHack/backend/internal/auth"
-	"github.com/Zusemar/coursesHack/backend/internal/catalog"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -19,8 +18,8 @@ import (
 const calendarPath = "/api/me/calendar"
 
 func TestCalendarRequestValidation(t *testing.T) {
-	router := NewRouter(nil, nil, nil, nil, nil, auth.NewVerifier(testBotToken, ""))
-	header := signedIdentity(auth.Identity{ID: 1, FirstName: "Тест"}, time.Now())
+	router := NewRouter(nil, nil, nil, nil, nil, testAuthenticator(testBotToken, ""))
+	header := signedIdentity(domain.Identity{ID: 1, FirstName: "Тест"}, time.Now())
 	valid := calendarPath + "?from=2026-12-01&to=2026-12-31"
 	requireAPIError(t, profileRequest(router, "GET", valid, "", ""), 401, "AUTH_REQUIRED")
 	requireAPIError(t, profileRequest(router, "GET", valid, "", "", "tma invalid"), 401, "AUTH_INVALID")
@@ -55,13 +54,13 @@ func TestPostgresCalendar(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	router := newTestRouter(pool, auth.NewVerifier(testBotToken, ""))
+	router := newTestRouter(pool, testAuthenticator(testBotToken, ""))
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 
 	now := time.Now()
-	alice := signedIdentity(auth.Identity{ID: 1001, FirstName: "Алиса"}, now)
-	bob := signedIdentity(auth.Identity{ID: 1002, FirstName: "Борис"}, now)
+	alice := signedIdentity(domain.Identity{ID: 1001, FirstName: "Алиса"}, now)
+	bob := signedIdentity(domain.Identity{ID: 1002, FirstName: "Борис"}, now)
 	do := func(method, path, authorization string, status int) []byte {
 		t.Helper()
 		req, err := http.NewRequest(method, server.URL+path, nil)
@@ -116,7 +115,7 @@ func TestPostgresCalendar(t *testing.T) {
 			t.Fatalf("session IDs = %v, want %v", got, want)
 		}
 	}
-	wantStatus := func(item catalog.CalendarItem, want string, saved bool) {
+	wantStatus := func(item calendarItemResponse, want string, saved bool) {
 		t.Helper()
 		if !item.Mine || item.Status == nil || *item.Status != want || item.Saved != saved {
 			t.Fatalf("item = %+v, want personal status %q and saved %t", item, want, saved)
