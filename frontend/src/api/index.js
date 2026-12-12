@@ -7,5 +7,8 @@ export const isMock = new URLSearchParams(globalThis.location?.search).get('api'
 export const {
   getMe, listInterestOptions, setInterests, getCatalog, getActivity, getSimilar, getClub, getCourse,
   register, cancelRegistration, enroll, leaveCourse, listMyCourses, addToPlans, removeFromPlans,
-  getCalendar,
+  getCalendar, getHome, getRecommendations, sendRecommendationFeedback, completeOnboarding, updateEducation,
 } = isMock ? mock : http;
+
+export const { advanceOnboarding } = http;
+export const getCalendarWindow = isMock ? mock.getCalendar : http.getCalendarWindow;

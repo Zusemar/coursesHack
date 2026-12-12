@@ -1,0 +1,80 @@
+/* Стартовый экран #/welcome: два коротких шага — интересы, потом где учишься.
+   Без обложки и номеров в кружках: логотип, две полоски прогресса, вопрос и поля. */
+
+.welcome { display: flex; flex-direction: column; gap: 20px; padding-top: 12px; min-height: 100dvh; }
+
+.welcome-top { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
+.welcome-logo { display: block; width: 64px; height: auto; }
+.welcome-back { display: none; align-items: center; gap: 4px; margin-left: -6px; padding: 8px 6px; border: 0; background: none; color: var(--text); font-size: .9375rem; font-weight: 500; }
+.welcome[data-step="2"] .welcome-logo { display: none; }
+.welcome[data-step="2"] .welcome-back { display: inline-flex; }
+.welcome-progress { display: flex; gap: 4px; }
+.welcome-progress i { width: 28px; height: 3px; border-radius: 2px; background: var(--faint); }
+.welcome-progress i:first-child, .welcome[data-step="2"] .welcome-progress i { background: var(--text); }
+
+.welcome-step { display: grid; gap: 12px; align-content: start; }
+.welcome-hello { margin: 12px 0 -6px; color: var(--muted); font-size: 1rem; }
+.welcome-q { margin: 0; font-size: 1.75rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; }
+.welcome-note { margin: -2px 0 8px; max-width: 36ch; color: var(--muted); font-size: .9375rem; line-height: 1.45; }
+.welcome-step[data-step-2] .welcome-q { margin-top: 12px; }
+
+.welcome .chips.wrap { gap: 8px; }
+.welcome .chip { min-height: 40px; padding: 9px 16px; border: 0; background: var(--card); color: #e4e4e7; font-size: .9375rem; font-weight: 500; }
+.welcome .chip[aria-pressed="true"]::before { content: none; }
+.welcome .chip.on, .welcome .chip.pick:has(input:checked) { background: var(--text); color: var(--screen); }
+.welcome .chip.pick { min-width: 60px; justify-content: center; }
+
+/* Учёба: институт, группа, «не в МИСИС» */
+.welcome .study, .sheet .study { display: grid; gap: 20px; }
+.welcome .study.hidden, .sheet .study.hidden { display: none; }
+.welcome .institutes { gap: 0; }
+.welcome .institutes > legend, .welcome .field > span { margin-bottom: 10px; padding: 0; color: var(--text); font-size: .9375rem; font-weight: 500; }
+.welcome .institutes .hint { margin-top: 8px; font-size: .8125rem; }
+.welcome .institutes .hint:empty { display: none; }
+.welcome .field { gap: 0; }
+.welcome .field input, .sheet .field input[name="group"] {
+  min-height: 50px; padding: 12px 16px; border: 0; border-radius: 14px; background: var(--card);
+  font-size: 1.0625rem; font-weight: 500; letter-spacing: .02em;
+}
+.field input[name="group"]::placeholder { color: #fafafa47; font-weight: 400; }
+.field input[aria-invalid] { outline: 1.5px solid var(--danger); outline-offset: 0; }
+.field .hint { margin-top: 8px; font-size: .8125rem; line-height: 1.4; }
+.field .hint.error { color: var(--danger); }
+
+.welcome .choice.check { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 0; border-radius: 16px; background: var(--card); box-shadow: none; }
+.welcome .choice.check:has(input:checked) { background: var(--card); box-shadow: none; }
+.welcome .choice.check input {
+  appearance: none; -webkit-appearance: none; flex: none; display: grid; place-items: center;
+  width: 22px; height: 22px; margin: 1px 0 0; border-radius: 7px; background: var(--hover); box-shadow: inset 0 0 0 1.5px #fafafa33; cursor: pointer;
+}
+.welcome .choice.check input:checked { background: var(--accent); box-shadow: none; }
+.welcome .choice.check input:checked::after { width: 10px; height: 6px; margin-top: -2px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg); content: ''; }
+.welcome .choice.check input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.welcome .choice.check strong { font-size: .9375rem; font-weight: 500; }
+.welcome .choice.check small { font-size: .8125rem; line-height: 1.4; }
+
+/* Кнопка внизу */
+.welcome-actions {
+  position: sticky; bottom: 0; z-index: 2; display: grid; gap: 2px; margin: auto calc(var(--pad) * -1) 0;
+  padding: 20px var(--pad) calc(10px + env(safe-area-inset-bottom));
+  background: linear-gradient(#0e0d0f00, var(--screen) 30%);
+}
+.welcome-actions .btn { justify-content: center; min-height: 52px; border-radius: 14px; font-size: 1rem; font-weight: 600; }
+.welcome-actions .btn:disabled { background: var(--card); color: var(--muted); }
+.welcome-actions .link { justify-self: center; padding: 10px 16px; color: var(--muted); font-size: .875rem; text-decoration: none; }
+
+/* Тот же блок «Где учусь» в листе профиля: фон листа — --card, поэтому поля и чипы на тон светлее. */
+.sheet .study .institutes { display: grid; gap: 0; margin: 0; padding: 0; border: 0; min-width: 0; }
+.sheet .study .institutes > legend, .sheet .study .field > span { margin-bottom: 10px; padding: 0; color: var(--text); font-size: .9375rem; font-weight: 500; }
+.sheet .study .institutes .hint { margin-top: 8px; font-size: .8125rem; }
+.sheet .study .institutes .hint:empty { display: none; }
+.sheet .study .chips.wrap { gap: 8px; }
+.sheet .study .chip.pick { min-height: 40px; min-width: 60px; justify-content: center; padding: 9px 16px; border: 0; background: var(--hover); color: #e4e4e7; font-size: .9375rem; font-weight: 500; }
+.sheet .study .chip.pick:has(input:checked) { background: var(--text); color: var(--screen); }
+.sheet .study .field { display: grid; gap: 0; }
+.sheet .study .field input[name="group"], .sheet .field[data-university] input {
+  height: auto; min-height: 50px; padding: 12px 16px; border: 0; border-radius: 14px; background: var(--hover);
+  text-align: left; font-size: 1.0625rem; font-weight: 500; letter-spacing: .02em;
+}
+.sheet .study .field input[name="group"]:focus, .sheet .field[data-university] input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.sheet .choice.check { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 0; border-radius: 16px; background: var(--hover); box-shadow: none; }

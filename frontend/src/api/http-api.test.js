@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addToPlans, getCalendar, getCatalog, removeFromPlans } from './http-api.js';
+import {
+  addToPlans, advanceOnboarding, completeOnboarding, getCalendar, getCalendarWindow, getCatalog, getHome,
+  getRecommendations, removeFromPlans, sendRecommendationFeedback, updateEducation,
+} from './http-api.js';
 import { lastEventDay } from '../format.js';
 
 test('планы используют согласованные маршруты и сохраняют клиентскую форму', async t => {
@@ -58,4 +61,66 @@ test('московская полночь завершает событие в �
   assert.equal(lastEventDay('2026-12-12T00:00:00+03:00'), '2026-12-11');
   assert.equal(lastEventDay('2026-12-11T21:00:00.001Z'), '2026-12-12');
   assert.equal(lastEventDay('2026-12-11T21:00:00.000001Z'), '2026-12-12');
+});
+
+test('сетка из шести недель разбивается на допустимые диапазоны без дублей', async t => {
+  const first = { id: 'first' };
+  const overlap = { id: 'overlap' };
+  const last = { id: 'last' };
+  const next = { id: 'upcoming' };
+  const fetch = t.mock.method(globalThis, 'fetch', async path => Response.json(path.includes('from=2026-11-30')
+    ? { items: [first, overlap], deadlines: [{ id: 'due1' }], next }
+    : { items: [overlap, last], deadlines: [{ id: 'due2' }], next }));
+  const calendar = await getCalendarWindow({ from: '2026-11-30', to: '2027-01-10' });
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [path] }) => path), [
+    '/api/me/calendar?from=2026-11-30&to=2026-12-30',
+    '/api/me/calendar?from=2026-12-31&to=2027-01-10',
+  ]);
+  assert.deepEqual(calendar, { items: [first, overlap, last], deadlines: [{ id: 'due1' }, { id: 'due2' }], next });
+});
+
+test('главная и рекомендации используют серверные маршруты и команды скрытия и возврата', async t => {
+  const previousTelegram = globalThis.Telegram;
+  t.after(() => { globalThis.Telegram = previousTelegram; });
+  globalThis.Telegram = { WebApp: { initData: 'signed-test-data' } };
+  const home = { upcoming: null, recommendations: [] };
+  const fetch = t.mock.method(globalThis, 'fetch', async (path, { method }) => {
+    if (path === '/api/home') return Response.json(home);
+    return Response.json(method === 'GET' ? [] : { ok: true });
+  });
+  assert.deepEqual(await getHome(), home);
+  assert.deepEqual(await getRecommendations(), []);
+  await sendRecommendationFeedback('id/one', 'not_interested');
+  await sendRecommendationFeedback('id/one', 'undo');
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [path, options] }) => [path, options.method, options.body]), [
+    ['/api/home', 'GET', undefined],
+    ['/api/me/recommendations?limit=6', 'GET', undefined],
+    ['/api/me/recommendations/id%2Fone/feedback', 'POST', '{"action":"not_interested"}'],
+    ['/api/me/recommendations/id%2Fone/feedback', 'POST', '{"action":"undo"}'],
+  ]);
+  assert.ok(fetch.mock.calls.every(({ arguments: [, options] }) => options.headers.Authorization === 'tma signed-test-data'));
+});
+
+test('онбординг хранит шаг на сервере и передаёт только согласованные поля', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ onboardingStep: 'done' }));
+  await advanceOnboarding();
+  await completeOnboarding({ interests: [], fromMisis: true, university: '' });
+  await updateEducation({ fromMisis: false, university: 'МФТИ', institute: 'test', group: 'test' });
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [path, options] }) => [path, options.method, JSON.parse(options.body)]), [
+    ['/api/me/onboarding/step', 'PUT', { step: 'interests' }],
+    ['/api/me/onboarding', 'PUT', { interests: [], fromMisis: true, university: '' }],
+    ['/api/me/education', 'PUT', { fromMisis: false, university: 'МФТИ' }],
+  ]);
+  assert.ok(fetch.mock.calls.every(({ arguments: [, options] }) => options.headers['Content-Type'] === 'application/json'));
+});
+
+test('ошибка онбординга допускает повтор с тем же выбором', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    if (fetch.mock.callCount() === 0) throw new TypeError('Network error');
+    return Response.json({ onboarded: true, interests: ['Go'] });
+  });
+  const input = { interests: ['Go'], fromMisis: true };
+  await assert.rejects(completeOnboarding(input), { code: 'UNAVAILABLE' });
+  assert.deepEqual(await completeOnboarding(input), { onboarded: true, interests: ['Go'] });
+  assert.equal(fetch.mock.calls[0].arguments[1].body, fetch.mock.calls[1].arguments[1].body);
 });

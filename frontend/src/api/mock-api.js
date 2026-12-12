@@ -24,7 +24,7 @@ function emptyState() {
   return {
     registrations: [], attendances: [], hidden: [],
     // Новый участник: интересы и вуз спрашиваем на стартовом экране.
-    interests: [], onboarded: false, fromMisis: true, university: '',
+    interests: [], onboarded: false, fromMisis: true, university: '', institute: '', group: '',
     // Учёба: на старте демо участник уже на курсе Frontend (видно по истории посещений).
     enrollments: ['frontend'],
     submissions: {},
@@ -38,10 +38,7 @@ function emptyState() {
 function load() {
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (stored?.registrations && stored?.attendances && stored?.interests) {
-      // Сохранённые профили до появления онбординга уже пользовались приложением.
-      return { ...emptyState(), onboarded: true, ...stored };
-    }
+    if (stored?.registrations && stored?.attendances && stored?.interests) return { ...emptyState(), onboarded: true, ...stored };
   } catch {
     // хранилище недоступно
   }
@@ -92,7 +89,7 @@ const isRegistered = (state, activityId) => {
   const activity = data.activities.find(item => item.id === activityId);
   return Boolean(activity && registrationFor(activity, state));
 };
-const courseRef = id => { const c = edu.courses.find(item => item.id === id); return c ? { id: c.id, title: c.title } : null; };
+const courseRef = id => { const c = edu.courses.find(item => item.id === id); return c ? { id: c.id, title: c.title, cover: c.cover } : null; };
 
 // Где проходит активность: в МИСИС (ITAM, клубы, институты) или у внешнего организатора.
 export const originOf = item => ({ scope: item.external ? 'external' : 'misis', name: item.organizer ?? 'ITAM' });
@@ -101,11 +98,26 @@ export const originOf = item => ({ scope: item.external ? 'external' : 'misis', 
 const ONLINE = /онлайн|у организатора/i;
 const needsGuestPass = (activity, state) => !state.fromMisis && !activity.external && Boolean(activity.session) && !ONLINE.test(activity.session.building);
 
+// Кому доступно: студенту любого института, институту в приоритете или только своему институту.
+// status: all | yours | priority | closed | unknown (институт в профиле не указан).
+const instituteById = id => data.institutes.find(item => item.id === id) ?? null;
+const instituteShort = ids => ids.map(id => instituteById(id)?.short ?? id).join(', ');
+export function accessOf(activity, state = load()) {
+  const ids = activity.institutes ?? [];
+  if (activity.external) return { status: 'all', label: 'Условия участия — у организатора' };
+  if (!ids.length) return { status: 'all', label: state.fromMisis ? 'Студентам всех институтов МИСИС' : 'Открыто и студентам других вузов' };
+  const names = instituteShort(ids);
+  if (state.fromMisis && ids.includes(state.institute)) return { status: 'yours', label: `Для студентов ${names} — твой институт` };
+  if (activity.openToAll) return { status: 'priority', label: `В приоритете ${names}, открыто всем институтам` };
+  if (state.fromMisis && !state.institute) return { status: 'unknown', label: `Только для студентов ${names}`, hint: 'Укажи институт в профиле, чтобы проверить доступ' };
+  return { status: 'closed', label: `Только для студентов ${names}`, hint: 'Запись открыта только студентам этого института' };
+}
+
 function viewActivity(activity, state = load()) {
   const registration = registrationFor(activity, state);
   const planned = state.plans.includes(activity.id);
   const attendance = state.attendances.find(item => item.activityId === activity.id) ?? null;
-  return { ...activity, course: activity.courseId ? courseRef(activity.courseId) : null, origin: originOf(activity), session: viewSession(activity.session, registration), viewer: { registration, attendance, planned } };
+  return { ...activity, course: activity.courseId ? courseRef(activity.courseId) : null, origin: originOf(activity), access: accessOf(activity, state), session: viewSession(activity.session, registration), viewer: { registration, attendance, planned } };
 }
 
 // Сортировка: по началу, а стажировки (без занятия) — по дедлайну.
@@ -123,28 +135,46 @@ export function getMe() {
   const state = load();
   const tgUser = globalThis.Telegram?.WebApp?.initDataUnsafe?.user;
   const base = tgUser ? { ...data.user, id: String(tgUser.id), firstName: tgUser.first_name, lastName: tgUser.last_name ?? '' } : data.user;
+  const institute = state.fromMisis ? instituteById(state.institute) : null;
   return ok({
     ...base, interests: state.interests, onboarded: state.onboarded, fromMisis: state.fromMisis, university: state.university,
-    role: state.fromMisis ? 'Студент МИСИС · участник ITAM' : `${state.university || 'Студент другого вуза'} · участник ITAM`,
+    institute: institute ? { ...institute } : null,
+    group: state.fromMisis ? state.group : '',
+    role: state.fromMisis ? `Студент ${state.group || (institute ? `${institute.short} МИСИС` : 'МИСИС')} · участник ITAM` : `${state.university || 'Студент другого вуза'} · участник ITAM`,
   });
 }
 
-// PUT /api/me/onboarding { interests, fromMisis, university } — стартовый экран
-export function completeOnboarding({ interests = [], fromMisis = true, university = '' } = {}) {
-  const state = load();
-  state.interests = [...new Set(interests)];
+// Академическая группа в формате МИСИС: буквы направления, год поступления, номер — например, БИВТ-25-15.
+export const GROUP_PATTERN = /^[А-ЯЁ]{2,6}-\d{2}-\d{1,3}$/;
+const normalizeGroup = value => String(value ?? '').trim().toLocaleUpperCase('ru').replace(/[\s–—_]+/g, '-').replace(/-+/g, '-');
+
+function applyEducation(state, { fromMisis, university, institute, group }) {
   state.fromMisis = Boolean(fromMisis);
   state.university = state.fromMisis ? '' : String(university ?? '').trim();
+  state.institute = state.fromMisis && instituteById(institute) ? institute : '';
+  const normalized = normalizeGroup(group);
+  state.group = state.fromMisis && GROUP_PATTERN.test(normalized) ? normalized : '';
+}
+
+// GET /api/institutes — справочник институтов МИСИС
+export function listInstitutes() {
+  return ok(data.institutes);
+}
+
+// PUT /api/me/onboarding { interests, fromMisis, university, institute, group } — стартовый экран
+export function completeOnboarding({ interests = [], fromMisis = true, university = '', institute = '', group = '' } = {}) {
+  const state = load();
+  state.interests = [...new Set(interests)];
+  applyEducation(state, { fromMisis, university, institute, group });
   state.onboarded = true;
   save(state);
   return getMe();
 }
 
-// PUT /api/me/education { fromMisis, university }
-export function updateEducation({ fromMisis = true, university = '' } = {}) {
+// PUT /api/me/education { fromMisis, university, institute, group }
+export function updateEducation({ fromMisis = true, university = '', institute = '', group = '' } = {}) {
   const state = load();
-  state.fromMisis = Boolean(fromMisis);
-  state.university = state.fromMisis ? '' : String(university ?? '').trim();
+  applyEducation(state, { fromMisis, university, institute, group });
   save(state);
   return getMe();
 }
@@ -174,6 +204,8 @@ export async function getHome() {
     services: data.services,
     newEvents,
     recommendations: recommend(state).slice(0, 6),
+    // Все курсы ITAM Education, сначала с открытым набором: интересы влияют только на подборку, не на то, что видно.
+    courses: edu.courses.map(course => viewCourse(course, state)).sort((x, y) => Number(y.enrollmentOpen) - Number(x.enrollmentOpen)),
     homework: openHomework(state).slice(0, 2),
     hasPreferences: state.interests.length > 0 || data.history.length > 0,
     campus: data.campus,
@@ -182,11 +214,12 @@ export async function getHome() {
 
 // GET /api/catalog?q=&category=course|hackathon|internship|meetup|club
 // Ответ: секции по категориям в фиксированном порядке и счётчики для чипов.
-export function getCatalog({ query = '', category = '', scope = '' } = {}) {
+export function getCatalog({ query = '', category = '', scope = '', available = false } = {}) {
   const state = load();
   const activities = data.activities
     .filter(item => !item.hiddenInCatalog && item.kind !== 'course' && isUpcoming(item))
     .filter(item => !scope || originOf(item).scope === scope)
+    .filter(item => !available || !['closed', 'unknown'].includes(accessOf(item, state).status))
     .filter(item => matches([item.title, item.description, item.level, item.topic, item.organizer, categoryTitle(item.kind), item.tags.join(' ')].join(' '), query))
     .map(item => viewActivity(item, state))
     .sort(byStart);
@@ -203,7 +236,8 @@ export function getCatalog({ query = '', category = '', scope = '' } = {}) {
     .filter(item => !category || item.id === category)
     .map(item => ({ id: item.id, title: item.title, items: byCategory(item.id) }))
     .filter(section => section.items.length);
-  return ok({ categories: data.categories, counts, sections, teamFinder: data.teamFinder, wins: data.wins, fromMisis: state.fromMisis });
+  const institute = state.fromMisis ? instituteById(state.institute) : null;
+  return ok({ categories: data.categories, counts, sections, teamFinder: data.teamFinder, wins: data.wins, fromMisis: state.fromMisis, institute });
 }
 
 // GET /api/activities/:id
@@ -228,6 +262,7 @@ export function register(activityId) {
   if (!activity) return fail('NOT_FOUND', 'Занятие не найдено');
   if (activity.external) return fail('EXTERNAL', 'Регистрация у организатора');
   const state = load();
+  if (['closed', 'unknown'].includes(accessOf(activity, state).status)) return fail('NOT_ELIGIBLE', 'Запись открыта только студентам другого института');
   const existing = state.registrations.find(item => item.activityId === activityId);
   if (existing) return ok(existing);
   const registration = { id: `reg-${Date.now().toString(36)}`, activityId, status: 'confirmed', createdAt: new Date().toISOString() };
@@ -454,11 +489,13 @@ function recommend(state, { exclude = [] } = {}) {
     .filter(item => !item.hiddenInCatalog && isUpcoming(item))
     .filter(item => !registrationFor(item, state))
     .filter(item => !state.hidden.includes(item.id) && !exclude.includes(item.id))
+    .filter(item => !['closed', 'unknown'].includes(accessOf(item, state).status))
     .map(item => {
       const tags = [normalize(item.topic), ...item.tags.map(normalize)];
       const reasons = [];
       const interest = state.interests.find(value => tags.includes(normalize(value)));
       if (interest) reasons.push({ type: 'interest', weight: 3, text: `Вы выбрали интерес «${interest}»` });
+      if (state.fromMisis && item.institutes?.includes(state.institute)) reasons.push({ type: 'institute', weight: 2, text: `Для студентов ${instituteById(state.institute).short}` });
       const seen = attended.find(past => past.tags.some(tag => tags.includes(normalize(tag))) || normalize(past.topic) === normalize(item.topic));
       if (seen) reasons.push({ type: 'history', weight: 2, text: `Вы были на «${seen.title}»` });
       const days = item.deadline ? diffDays(dayKey(item.deadline), todayKey()) : null;

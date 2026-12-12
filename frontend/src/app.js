@@ -1,11 +1,11 @@
 import * as api from './api/index.js';
 import {
   esc, time, longDate, shortDate, timeRange, dayLabel, weekdayShort, weekdayLong, month,
-  dayKey, lastEventDay, todayKey, keyToIso, addDays, weekStart, minutesOfDay, dayNumber, rangeLabel, countLabel, plural,
+  dayKey, lastEventDay, todayKey, keyToIso, addDays, weekStart, dayNumber, rangeLabel, countLabel, plural,
 } from './format.js';
 import { icons } from './icons.js';
 import { art, checkMark } from './art.js';
-import { initTelegram, setBackButton, haptic, openExternal, canScanQr, scanQr, startParam } from './telegram.js';
+import { inTelegram, initTelegram, setBackButton, haptic, openExternal, canScanQr, scanQr, startParam } from './telegram.js';
 
 const root = document.querySelector('#app');
 const TABS = [
@@ -14,31 +14,38 @@ const TABS = [
   { id: 'my', href: '#/my', label: 'Расписание', icon: 'calendar' },
   { id: 'profile', href: '#/profile', label: 'Профиль', icon: 'user' },
 ];
-const mainRoute = api.isMock ? '#/' : '#/catalog';
-const tabs = api.isMock ? TABS : TABS.filter(tab => tab.id !== 'home');
+const guest = !api.isMock && !inTelegram;
+const mainRoute = guest ? '#/catalog' : '#/';
+const HTTP_SCREENS = ['', 'catalog', 'my', 'profile', 'activity', 'club', 'course'];
 const KIND_LABEL = { course: 'Урок курса', hackathon: 'Хакатон', internship: 'Стажировка', meetup: 'Митап', club: 'Клуб' };
+// Где проходит: редкий фильтр, поэтому не отдельный переключатель, а первый чип ряда со шторкой.
 const SCOPES = [
-  { id: '', label: 'Все' },
-  { id: 'misis', label: 'В МИСИС' },
-  { id: 'external', label: 'Вне вуза' },
+  { id: '', label: 'Неважно', hint: 'В МИСИС и у других организаторов' },
+  { id: 'misis', label: 'В МИСИС', hint: 'Курсы, клубы и события ITAM в кампусе' },
+  { id: 'external', label: 'Вне вуза', hint: 'Хакатоны и митапы у других организаторов' },
 ];
+// Расписание: месяц с точками по дням и список дня под ним, либо список на две недели.
+// Недельная сетка по часам убрана после чекпоинта 2: на телефоне её было не прочитать.
 const CAL_VIEWS = [
-  { id: 'week', label: 'Неделя', days: 7 },
-  { id: '3day', label: '3 дня', days: 3 },
-  { id: 'day', label: 'День', days: 1 },
+  { id: 'month', label: 'Месяц' },
   { id: 'list', label: 'Список', days: 14 },
 ];
+const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const monthStart = key => `${key.slice(0, 7)}-01`;
+const shiftMonth = (key, n) => { const [y, m] = key.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1, 12)).toISOString().slice(0, 10); };
+const monthTitle = key => capitalize(new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${key}T12:00:00Z`)).replace(/\s*г\.$/, ''));
 
 const ui = {
-  tab: api.isMock ? 'home' : 'catalog',
+  tab: guest ? 'catalog' : 'home',
   depth: 0,
   token: 0,
   catalogQuery: '',
   catalogType: '',
   catalogScope: '',
-  cal: { view: 'week', anchor: todayKey(), showPublic: true },
+  cal: { view: 'month', anchor: todayKey(), selected: todayKey(), showPublic: true },
   statsPeriod: 'semester',
   onboarded: null,
+  httpUser: null,
   mentorDirection: '',
 };
 
@@ -58,7 +65,7 @@ function back() {
     ui.depth -= 1;
     history.back();
   } else {
-    location.replace(tabs.find(tab => tab.id === ui.tab)?.href ?? mainRoute);
+    location.replace(TABS.find(tab => tab.id === ui.tab)?.href ?? mainRoute);
   }
 }
 
@@ -66,15 +73,16 @@ function back() {
 
 // Шапка как в ITAM.Bot: логотип и кнопка «Чекин», которая открывает отметку на ближайшем занятии.
 const checkinButton = api.isMock ? `<button class="checkin-btn" type="button" data-action="checkin">${icons.qr(20)}<span>Чекин</span></button>` : '';
-const mainBar = () => `<header class="bar"><a class="logo" href="${mainRoute}" data-tab aria-label="${api.isMock ? 'ITAM, на главную' : 'ITAM, в каталог'}">it:am</a>${checkinButton}</header>`;
-const innerBar = (label = 'ITAM') => `<header class="bar"><button class="bar-back" type="button" data-action="back">${icons.arrowLeft(22)}<span>${esc(label)}</span></button>${checkinButton}</header>`;
-const pageHead = (eyebrow, title, subtitle = '') => `
-  <div class="page-head"><span class="eyebrow">${esc(eyebrow)}</span><h1 class="title">${esc(title)}</h1>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>`;
+const mainBar = () => `<header class="bar"><a class="logo" href="${mainRoute}" data-tab aria-label="${guest ? 'ITAM, в каталог' : 'ITAM, на главную'}"><img src="https://itatmisis.ru/images/itam.svg" alt="" width="70" height="22"></a>${checkinButton}${api.isMock ? '<span class="demo-tag">Демо</span>' : ''}</header>`;
+const innerBar = (label = 'ITAM') => `<header class="bar"><button class="bar-back" type="button" data-action="back">${icons.arrowLeft(22)}<span>${esc(label)}</span></button>${checkinButton}${api.isMock ? '<span class="demo-tag">Демо</span>' : ''}</header>`;
+// Первый аргумент — раздел; капс-надзаголовком он больше не выводится, заголовок и так говорит, где ты.
+const pageHead = (_section, title, subtitle = '') => `
+  <div class="page-head"><h1 class="title">${esc(title)}</h1>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>`;
 
 const MONTH_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 function dateTile(session) {
   const a = dayKey(session.startsAt);
-  const b = dayKey(session.endsAt);
+  const b = lastEventDay(session.endsAt);
   const multi = a !== b;
   return `<span class="date-tile ${multi ? 'span' : ''}"><strong>${multi ? `${dayNumber(a)}–${dayNumber(b)}` : dayNumber(a)}</strong><span>${MONTH_SHORT[Number(a.slice(5, 7)) - 1]}</span></span>`;
 }
@@ -86,13 +94,16 @@ function statusBadge(item) {
   if (item.viewer.registration) return `<span class="status ok">${icons.check(12)}Вы записаны</span>`;
   if (item.viewer.planned) return `<span class="status accent">${icons.bookmark(12)}В планах</span>`;
   if (item.origin?.scope === 'external') return `<span class="status">${icons.arrowUpRight(12)}Вне МИСИС</span>`;
+  if (api.isMock && ['closed', 'unknown'].includes(item.access?.status)) return `<span class="status">${esc(item.access.label.replace('Только для студентов', 'Только'))}</span>`;
+  if (api.isMock && item.access?.status === 'yours') return `<span class="status accent">${icons.home(12)}Твой институт</span>`;
+  if (api.isMock && item.access?.status === 'priority') return `<span class="status accent">${esc(item.access.label)}</span>`;
   if (item.seatsLeft != null) return `<span class="status warn">${item.byApplication ? 'По заявке · ' : ''}осталось ${countLabel(item.seatsLeft, 'место', 'места', 'мест')}</span>`;
   if (item.byApplication) return '<span class="status warn">По заявке</span>';
   return '';
 }
 
 function tabbar() {
-  return `<nav class="tabbar" aria-label="Разделы">${tabs.map(tab => `
+  return `<nav class="tabbar" aria-label="Разделы">${TABS.map(tab => `
     <a href="${tab.href}" class="${tab.id === ui.tab ? 'active' : ''}" ${tab.id === ui.tab ? 'aria-current="page"' : ''} data-tab>
       ${icons[tab.icon](22)}<span>${tab.label}</span>
     </a>`).join('')}</nav>`;
@@ -106,8 +117,20 @@ function place(session, { short = false } = {}) {
   return `${session.building}, ауд. ${session.room}`;
 }
 
+// Обложки в духе itatmisis.ru: у клубов — их настоящие логотипы с сайта ITAM,
+// у остальных — первая буква темы цветом направления на тёмной плашке.
+const CLUB_LOGO = { 'design-club': 'design', 'hack-club': 'hackClub', 'ai-club': 'AI', 'gamedev-club': 'gamedev', 'robotics-club': 'robo', 'acm-club': 'acm', 'ctf-club': 'ctf' };
+const clubLogo = (id, className = 'club-logo') => (CLUB_LOGO[id] ? `<img class="${className}" src="https://itatmisis.ru/images/${CLUB_LOGO[id]}.svg" alt="" loading="lazy">` : '');
+const monogram = item => `<span class="monogram">${esc((item.topic || item.title || '').trim().slice(0, 1))}</span>`;
+// У курсов ITAM Education — их настоящие обложки с edu.itatmisis.ru.
+const courseCover = (item, className = 'cover-img') => (item.cover ? `<img class="${className}" src="${esc(item.cover)}" alt="" loading="lazy">` : '');
+const cover = item => courseCover(item) || clubLogo(item.id) || monogram(item);
+const pills = list => `<span class="pills">${list.filter(Boolean).map(text => `<span class="pill">${esc(text)}</span>`).join('')}</span>`;
+
+const demoMark = item => !api.isMock && item.isDemo ? '<span class="demo-tag">демо</span>' : '';
+
 function thumb(item) {
-  return `<span class="thumb ${esc(item.color)}">${art(item.art, { strokeWidth: 2.2 })}</span>`;
+  return `<span class="thumb ${esc(item.color)} ${CLUB_LOGO[item.id] ? 'logo' : ''} ${item.cover ? 'photo' : ''}">${cover(item)}</span>`;
 }
 
 // У событий с датой слева плитка даты, у клубов и стажировок — обложка.
@@ -116,19 +139,19 @@ function row({ href, item, title, meta, action, tag = '' }) {
   if (meta === undefined) meta = itemMeta(item, { tile: Boolean(item.session), extMark: !item.origin });
   const attrs = href ? `href="${esc(href)}"` : `role="button" tabindex="0" data-action="${esc(action)}"`;
   const lead = item.session?.startsAt ? dateTile(item.session) : thumb(item);
-  return `<a class="row" ${attrs}>${lead}<span class="row-body">${tag}<strong>${esc(title)}</strong><small>${meta}</small>${statusBadge(item)}</span>${icons.arrowRight(18)}</a>`;
+  return `<a class="row" ${attrs}>${lead}<span class="row-body">${tag}<strong>${esc(title)}</strong><small>${meta}</small>${statusBadge(item)}${demoMark(item)}</span>${icons.arrowRight(18)}</a>`;
 }
 
 const capitalize = text => text.slice(0, 1).toLocaleUpperCase('ru') + text.slice(1);
 const dot = '<i class="dot">·</i>';
-const join = parts => parts.filter(Boolean).map(esc).join(` ${dot} `);
-const isMultiDay = s => dayKey(s.startsAt) !== dayKey(s.endsAt);
+const join = parts => [...new Set(parts.filter(Boolean))].map(esc).join(', ');
+const isMultiDay = s => dayKey(s.startsAt) !== lastEventDay(s.endsAt);
 
 function dateSpan(s) {
   if (!isMultiDay(s)) return shortDate(s.startsAt);
   const a = dayKey(s.startsAt);
-  const b = dayKey(s.endsAt);
-  return a.slice(0, 7) === b.slice(0, 7) ? `${dayNumber(a)}–${shortDate(s.endsAt)}` : `${shortDate(s.startsAt)} – ${shortDate(s.endsAt)}`;
+  const b = lastEventDay(s.endsAt);
+  return a.slice(0, 7) === b.slice(0, 7) ? `${dayNumber(a)}–${shortDate(keyToIso(b))}` : `${shortDate(s.startsAt)} – ${shortDate(keyToIso(b))}`;
 }
 
 // Короткая строка под названием, своя для каждой категории.
@@ -137,9 +160,9 @@ function itemMeta(item, { withTime = true, tile = false, extMark = true } = {}) 
   const external = item.external && extMark ? ` <span class="ext">${icons.arrowUpRight(12)}</span>` : '';
   const s = item.session;
   let parts;
-  if (item.kind === 'internship') parts = [item.deadline && `Заявки до ${shortDate(item.deadline)}`, item.format];
-  else if (item.kind === 'hackathon') parts = [s && !tile && dateSpan(s), tile && item.format, item.deadline && new Date(item.deadline) > new Date() ? `заявки до ${shortDate(item.deadline)}` : item.format];
-  else parts = [s && !tile && shortDate(s.startsAt), s && withTime && time(s.startsAt), item.external ? 'У организатора' : (item.organizer === 'ITAM' && s?.room ? place(s, { short: true }) : item.organizer)];
+  if (item.kind === 'internship') parts = [`Заявки до ${shortDate(item.deadline)}`, item.format];
+  else if (item.kind === 'hackathon') parts = [!tile && dateSpan(s), tile && item.format, item.deadline && new Date(item.deadline) > new Date() ? `заявки до ${shortDate(item.deadline)}` : item.format];
+  else parts = [!tile && shortDate(s.startsAt), withTime && time(s.startsAt), item.external ? 'У организатора' : (item.organizer === 'ITAM' && s.room ? place(s, { short: true }) : item.organizer)];
   return join(parts) + external;
 }
 
@@ -166,48 +189,79 @@ function toast(message, { actionLabel, onAction } = {}) {
 }
 
 function page(content, { inner = false, className = '', bare = false } = {}) {
-  root.innerHTML = `<div class="screen ${inner ? 'inner' : ''} ${bare ? 'bare' : ''} ${className}">${content}</div>${bare ? '' : tabbar()}`;
+  const withoutTabs = bare || guest;
+  root.innerHTML = `<div class="screen ${inner ? 'inner' : ''} ${withoutTabs ? 'bare' : ''} ${className}">${content}</div>${withoutTabs ? '' : tabbar()}`;
 }
 
-function section(title, { more, count } = {}) {
-  return `<div class="section-head"><h2>${esc(title)}</h2>${more ? `<button class="more" type="button" ${more}>Все${count ? ` ${count}` : ''} ${icons.arrowRight(16)}</button>` : ''}</div>`;
+function section(title, { more, href, count, nav } = {}) {
+  const all = `Все${count ? ` ${count}` : ''}`;
+  const link = href ? `<a class="more" href="${esc(href)}" data-tab>${all}</a>` : more ? `<button class="more" type="button" ${more}>${all}</button>` : '';
+  const arrows = nav ? `<span class="car-nav"><button class="car-btn" type="button" data-action="car-scroll" data-target="${esc(nav)}" data-dir="-1" aria-label="Пролистать назад">${icons.chevronLeft(18)}</button><button class="car-btn" type="button" data-action="car-scroll" data-target="${esc(nav)}" data-dir="1" aria-label="Пролистать дальше">${icons.chevronRight(18)}</button></span>` : '';
+  return `<div class="section-head"><h2>${esc(title)}</h2>${link}${arrows}</div>`;
+}
+
+// Карточка курса с настоящей обложкой — в каталоге и на главной.
+function courseCard(item) {
+  return `
+    <a class="course" href="#/course/${esc(item.id)}">
+      <span class="course-art ${esc(item.color)} ${item.cover ? 'photo' : ''}">${courseCover(item) || `<span class="cover-word">${esc(item.topic)}</span>`}</span>
+      <span class="course-body"><strong>${esc(item.title)}</strong><small>${join([item.level, item.topic])}</small>${courseStatus(item)}${demoMark(item)}</span>
+    </a>`;
 }
 
 // ---------- Рекомендации ----------
 
-const REASON_ICON = { interest: 'sparkle', history: 'check', deadline: 'flag', soon: 'clock', popular: 'users' };
+const REASON_ICON = { interest: 'sparkle', institute: 'home', history: 'check', deadline: 'flag', soon: 'clock', popular: 'users' };
 const recCache = new Map();
 
 function recCard(rec) {
   const item = rec.activity;
   recCache.set(item.id, rec);
   const reason = rec.reasons[0];
+  // Обложка как пост ITAM: тёмная со свечением; у урока курса — настоящая обложка, если она пришла.
+  const photo = item.cover || item.course?.cover;
+  const art = photo
+    ? `<img class="pick-photo" src="${esc(photo)}" alt="" loading="lazy">`
+    : clubLogo(item.id, 'pick-logo');
   return `
-    <article class="rec">
-      <a class="rec-link" href="#/activity/${esc(item.id)}">
-        <span class="rec-art ${esc(item.color)}">${art(item.art, { strokeWidth: 1.6 })}<span class="mono">${esc(KIND_LABEL[item.kind])}</span></span>
-        <span class="rec-body">
+    <article class="pick">
+      <a class="pick-link" href="#/activity/${esc(item.id)}">
+        <span class="pick-cover ${photo ? 'photo' : ''}">${art}<span class="pick-kind">${esc(KIND_LABEL[item.kind])}</span></span>
+        <span class="pick-body">
           <strong>${esc(item.title)}</strong>
           <small>${itemMeta(item, { withTime: false })}</small>
-          <span class="why">${icons[REASON_ICON[reason.type]](14)}<span>${esc(reason.text)}</span></span>
+          ${reason ? `<span class="pick-why">${esc(reason.text)}</span>` : ''}${demoMark(item)}
         </span>
       </a>
-      <button class="rec-more" type="button" data-action="rec-menu" data-id="${esc(item.id)}" aria-label="Почему в подборке и настройки">${icons.more(20)}</button>
+      <button class="pick-more" type="button" data-action="rec-menu" data-id="${esc(item.id)}" aria-label="Почему в подборке и настройки">${icons.more(20)}</button>
     </article>`;
 }
 
 function recsBlock(recs, { title = 'Подобрали для вас' } = {}) {
+  recCache.clear();
   if (!recs.length) {
     return `${section(title)}
       <div class="cold">
         ${icons.sparkle(22)}
         <span><strong>Подборка пока пустая</strong><small>Отметь интересы, и здесь появятся курсы, хакатоны и митапы по ним.</small></span>
-        <button class="chip on" type="button" data-action="interests">Выбрать интересы</button>
+        <button class="chip on" type="button" data-action="interests">Выбрать интересы</button><a class="more" href="#/catalog" data-tab>Открыть каталог</a>
       </div>`;
   }
-  return `${section(title)}
-    <p class="muted small sub">Подборка по интересам и посещениям. Нажми ${icons.more(14)}, чтобы узнать почему.</p>
-    <div class="recs">${recs.map(recCard).join('')}</div>`;
+  return `${section(title, { nav: 'picks' })}
+    <div class="picks" id="picks">${recs.map(recCard).join('')}</div>`;
+}
+
+let recRefreshToken = 0;
+async function refreshRecommendations() {
+  const target = document.querySelector('#home-recommendations');
+  if (!target) return;
+  const token = ++recRefreshToken;
+  try {
+    const recs = await api.getRecommendations();
+    if (token === recRefreshToken && target.isConnected) target.innerHTML = recsBlock(recs);
+  } catch {
+    if (token === recRefreshToken && target.isConnected) await render();
+  }
 }
 
 function openRecMenu(id) {
@@ -217,22 +271,41 @@ function openRecMenu(id) {
     <div class="sheet-body">
       <div class="sheet-head"><strong>Почему это в подборке</strong><button class="icon" type="button" data-close aria-label="Закрыть">${icons.close(20)}</button></div>
       <p class="muted">${esc(rec.activity.title)}</p>
-      <ul class="reasons">${rec.reasons.map(reason => `<li>${icons[REASON_ICON[reason.type]](18)}<span>${esc(reason.text)}</span></li>`).join('')}</ul>
+      <ul class="reasons">${rec.reasons.map(reason => `<li>${icons[REASON_ICON[reason.type] ?? 'sparkle'](18)}<span>${esc(reason.text)}</span></li>`).join('')}</ul>
+      <p class="hint" role="alert" hidden></p>
       <button class="btn ghost" type="button" data-hide>Не интересно ${icons.close(20)}</button>
       <button class="btn ghost" type="button" data-tune>Изменить интересы ${icons.sparkle(20)}</button>
-      <p class="hint small">Скрытая карточка больше не появится, похожие по теме будут реже.</p>
     </div>`);
-  dialog.querySelector('[data-hide]').addEventListener('click', async () => {
-    await api.sendRecommendationFeedback(id, 'not_interested');
+  dialog.querySelector('[data-hide]').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    const notice = dialog.querySelector('[role="alert"]');
+    button.disabled = true;
+    notice.hidden = true;
+    try {
+      await api.sendRecommendationFeedback(id, 'not_interested');
+    } catch (error) {
+      notice.textContent = error.message;
+      notice.hidden = false;
+      button.disabled = false;
+      return;
+    }
     dialog.close();
     haptic('light');
-    render();
-    toast('Скрыли из подборки', {
-      actionLabel: 'Вернуть',
-      onAction: () => api.sendRecommendationFeedback(id, 'undo').then(render),
-    });
+    await refreshRecommendations();
+    const undo = async () => {
+      try {
+        await api.sendRecommendationFeedback(id, 'undo');
+        await refreshRecommendations();
+      } catch (error) {
+        toast(error.message, { actionLabel: 'Вернуть', onAction: undo });
+      }
+    };
+    toast('Скрыли из подборки', { actionLabel: 'Вернуть', onAction: undo });
   });
-  dialog.querySelector('[data-tune]').addEventListener('click', () => { dialog.close(); openInterests(); });
+  dialog.querySelector('[data-tune]').addEventListener('click', () => {
+    dialog.close();
+    openInterests().catch(error => toast(error.message));
+  });
 }
 
 // ---------- 01 / 08 Главная ----------
@@ -243,45 +316,45 @@ async function renderHome(token) {
   const { upcoming, featured } = home;
 
   let hero = '';
-  if (upcoming) {
+  if (upcoming?.session) {
     const s = upcoming.session;
     const where = s.previousRoom ? `Новая аудитория ${place(s, { short: true })}` : place(s, { short: true });
     hero = `
-      <a class="hero ${esc(upcoming.color)}" href="#/my" data-tab>
-        <span class="mono">Ближайшее занятие</span>
-        ${art(upcoming.art, { className: 'hero-art' })}
-        <span class="hero-time">${time(s.startsAt)}</span>
-        <span class="hero-title small">${esc(upcoming.title)}</span>
-        <span class="hero-foot"><b>${join([dayLabel(s.startsAt), where])}</b></span>
+      <a class="hero ${esc(upcoming.color)}" href="#/my" data-tab data-action="show-in-calendar" data-day="${esc(dayKey(s.startsAt))}">
+        ${pills([capitalize(dayLabel(s.startsAt)), time(s.startsAt), where])}
+        <span class="hero-kicker">Ближайшее занятие</span>
+        <span class="hero-title">${esc(upcoming.title)} ${demoMark(upcoming)}</span>
       </a>`;
-  } else if (featured) {
+  } else if (featured?.session) {
     const s = featured.session;
     hero = `
       <a class="hero ${esc(featured.color)}" href="#/activity/${esc(featured.id)}">
         <span class="mono">Курс <i>/</i> ${esc(featured.topic)}</span>
-        ${art(featured.art, { className: 'hero-art' })}
-        <span class="hero-title">${esc(featured.title).replace(' ', '<br>')}</span>
+        <span class="hero-title">${esc(featured.title).replace(' ', '<br>')} ${demoMark(featured)}</span>
         <span class="hero-foot"><b>${join([s.label, `${shortDate(s.startsAt)}, ${time(s.startsAt)}`])}</b>${icons.arrowRight(22)}</span>
       </a>`;
   }
 
-  const services = home.services.map(service => `
+  const services = home.services.filter(service => service.route || service.url).map(service => `
     <a class="tile" ${service.route ? `href="${esc(service.route)}"` : `role="button" tabindex="0" data-action="open-url" data-url="${esc(service.url)}"`}>
       <span class="tile-icon ${esc(service.icon)}">${icons[service.icon](22)}</span><strong>${esc(service.title)}</strong>
     </a>`).join('');
 
-  const fresh = upcoming ? '' : `
-    <h2>Новые события</h2>
-    <div class="rows">${home.newEvents.map(item => row({ href: `#/activity/${item.id}`, item, title: item.title })).join('')}</div>`;
+  const courses = home.courses?.length ? `
+    ${section('Курсы', { href: '#/catalog/course', count: home.courses.length, nav: 'home-courses' })}
+    <div class="courses" id="home-courses">${home.courses.map(courseCard).join('')}</div>` : '';
+  const fresh = home.newEvents.length ? `
+    ${section('Скоро в ITAM', { href: '#/catalog' })}
+    <div class="rows">${home.newEvents.map(item => row({ href: `#/activity/${item.id}`, item, title: item.title })).join('')}</div>` : '';
 
   page(`
     ${mainBar()}
-    ${pageHead('ITAM · МИСИС', 'Для вас', 'Ближайшее занятие, сервисы и подборка по интересам')}
+    ${pageHead('', 'Для вас')}
     ${hero}
-    <h2>Сервисы ITAM</h2>
-    <div class="tiles">${services}</div>
+    <nav class="tiles" aria-label="Сервисы ITAM">${services}</nav>
     ${home.homework.length ? `<h2>Задания</h2><div class="rows">${home.homework.map(homeworkRow).join('')}</div>` : ''}
-    ${recsBlock(home.recommendations)}
+    <div class="home-recommendations" id="home-recommendations">${recsBlock(home.recommendations)}</div>
+    ${courses}
     ${fresh}`);
 }
 
@@ -291,14 +364,13 @@ function renderCatalog(category = '') {
   ui.catalogType = category;
   page(`
     ${mainBar()}
-    ${pageHead('Афиша ITAM', 'Каталог', 'Курсы, хакатоны, стажировки, митапы и клубы')}
+    ${pageHead('', 'Каталог')}
     <label class="search">
       ${icons.search(22)}
       <span class="sr-only">Поиск по каталогу</span>
       <input id="catalog-query" type="search" placeholder="Название, тема или формат" autocomplete="off" enterkeyhint="search" value="${esc(ui.catalogQuery)}">
     </label>
-    <div class="segmented three" role="group" aria-label="Где проходит" id="catalog-scope"></div>
-    <div class="chips" role="group" aria-label="Категория" id="catalog-chips"></div>
+    <div class="chips" role="group" aria-label="Фильтры каталога" id="catalog-chips">${catalogScopeChip()}</div>
     <div id="catalog-results">${loading()}</div>`);
 
   const input = document.querySelector('#catalog-query');
@@ -340,6 +412,11 @@ function teamFinderPromo(teamFinder) {
     </a>`;
 }
 
+function catalogScopeChip() {
+  const scope = SCOPES.find(item => item.id === ui.catalogScope) ?? SCOPES[0];
+  return `<button class="chip scope ${scope.id ? 'set' : ''}" type="button" data-action="catalog-scope-menu" aria-haspopup="dialog" aria-label="Где проходит: ${scope.label}">${scope.id ? scope.label : 'Где проходит'}${icons.chevronDown(16)}</button><span class="chips-sep" aria-hidden="true"></span>`;
+}
+
 let catalogToken = 0;
 async function updateCatalog() {
   const token = ++catalogToken;
@@ -354,28 +431,19 @@ async function updateCatalog() {
   });
   if (!data || token !== catalogToken || !target.isConnected) return;
   const { categories, counts, sections, teamFinder, wins, fromMisis } = data;
-
-  const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
-  document.querySelector('#catalog-scope').innerHTML = SCOPES.map(s => `<button type="button" data-action="catalog-scope" data-scope="${s.id}" aria-pressed="${ui.catalogScope === s.id}">${s.label}</button>`).join('');
-  // Категории, которых нет в выбранной области (например, курсы вне вуза), прячем.
-  chips.innerHTML = [{ id: '', short: 'Все' }, ...categories.filter(type => counts[type.id] || ui.catalogType === type.id)].map(type => {
+  chips.innerHTML = catalogScopeChip() + [{ id: '', short: 'Все' }, ...categories.filter(type => counts[type.id] || ui.catalogType === type.id)].map(type => {
     const on = ui.catalogType === type.id;
-    const n = type.id ? counts[type.id] : total;
-    return `<button class="chip ${on ? 'on' : ''}" type="button" data-action="catalog-type" data-type="${type.id}" aria-pressed="${on}">${esc(type.short)}<span class="count">${n}</span></button>`;
+    return `<button class="chip ${on ? 'on' : ''}" type="button" data-action="catalog-type" data-type="${type.id}" aria-pressed="${on}">${esc(type.short)}</button>`;
   }).join('');
   chips.querySelector('.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 
   const all = !ui.catalogType;
   const limit = all ? 3 : Infinity;
-  const head = s => (all ? section(s.title, { more: `data-action="catalog-type" data-type="${s.id}"`, count: s.items.length > limit ? s.items.length : 0 }) : '');
+  const head = s => (all ? section(s.title, { more: `data-action="catalog-type" data-type="${s.id}"`, count: s.items.length > limit || s.id === 'course' ? s.items.length : 0, nav: s.id === 'course' ? 'catalog-courses' : '' }) : '');
 
   const parts = sections.map(s => {
     if (s.id === 'course') {
-      return `${head(s)}<div class="courses">${s.items.map(item => `
-        <a class="course" href="#/course/${esc(item.id)}">
-          <span class="course-art ${esc(item.color)}">${art(item.art, { strokeWidth: 1.6 })}</span>
-          <span class="course-body"><strong>${esc(item.title)}</strong><small>${join([item.level, item.topic])}</small>${courseStatus(item)}</span>
-        </a>`).join('')}</div>`;
+      return `${head(s)}<div class="courses ${all ? '' : 'grid'}" id="catalog-courses">${s.items.map(courseCard).join('')}</div>`;
     }
     const list = s.items.slice(0, limit);
     const rows = s.id === 'club'
@@ -387,11 +455,12 @@ async function updateCatalog() {
     return `${head(s)}${!all ? promo : ''}${note}<div class="rows">${rows.join('')}</div>${all ? promo : ''}${winsBlock}`;
   });
 
-  if (!sections.length && ui.catalogType === 'hackathon') {
+  if (!sections.length && ui.catalogType === 'hackathon' && teamFinder?.url) {
     parts.push('<p class="empty">По запросу хакатонов нет.</p>', teamFinderPromo(teamFinder));
   }
-  const scopeNote = ui.catalogScope === 'external' && !ui.catalogType ? '<p class="hint small">Регистрация на внешние события — у организатора. Событие можно сохранить в планы.</p>' : '';
-  target.innerHTML = (parts.length ? scopeNote + parts.join('') : '') || `<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все».</p>`;
+  const scopeNote = ui.catalogScope === 'external' && !ui.catalogType
+    ? '<p class="hint small">Регистрация на внешние события — у организатора. Добавьте событие в планы, чтобы оно появилось в расписании.</p>' : '';
+  target.innerHTML = parts.length ? scopeNote + parts.join('') : '<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все».</p>';
 }
 
 // ---------- 03 Карточка занятия ----------
@@ -402,9 +471,9 @@ function emptyIfNotFound(error, fallback = null) {
 }
 
 async function renderActivity(id, token) {
-  const [activity, similar] = await Promise.all([
+  const [activity, similarResult] = await Promise.all([
     api.getActivity(id).catch(emptyIfNotFound),
-    api.getSimilar(id).catch(error => emptyIfNotFound(error, [])),
+    api.getSimilar(id).then(items => ({ items }), error => ({ error })),
   ]);
   const course = activity?.courseId && !activity.viewer.registration
     ? await api.getCourse(activity.courseId).catch(emptyIfNotFound)
@@ -416,7 +485,7 @@ async function renderActivity(id, token) {
   }
   const s = activity.session;
   const { registration, attendance } = activity.viewer;
-  const [kind, stage] = activity.eyebrow.split(' / ');
+  const [kind] = activity.eyebrow.split(' / ');
   const deadlinePassed = activity.deadline && new Date(activity.deadline) <= new Date();
 
   let action;
@@ -441,6 +510,10 @@ async function renderActivity(id, token) {
     action = '<button class="btn ghost" type="button" disabled>Запись недоступна</button>';
   } else if (activity.registrationState === 'closed' || deadlinePassed) {
     action = '<button class="btn ghost" type="button" disabled>Приём заявок закрыт</button>';
+  } else if (api.isMock && activity.access?.status === 'unknown') {
+    action = `<button class="btn orange" type="button" data-action="education">Указать институт ${icons.arrowRight(20)}</button><p class="hint">${esc(activity.access.hint)}.</p>`;
+  } else if (api.isMock && activity.access?.status === 'closed') {
+    action = `<button class="btn ghost" type="button" disabled>${esc(activity.access.label)}</button>`;
   } else if (activity.registrationState === 'full') {
     action = '<button class="btn ghost" type="button" disabled>Свободных мест нет</button>';
   } else {
@@ -448,7 +521,7 @@ async function renderActivity(id, token) {
     action = `<button class="btn orange" type="button" data-action="register" data-id="${esc(activity.id)}">${label} ${icons.arrowRight(20)}</button>`;
   }
   const planned = activity.viewer.planned;
-  const canPlan = planned || !api.isMock || (s && ['hackathon', 'meetup'].includes(activity.kind) && !deadlinePassed);
+  const canPlan = planned || !api.isMock || (s && ['hackathon', 'meetup'].includes(activity.kind) && !registration && !attendance && !deadlinePassed && !['closed', 'unknown'].includes(activity.access?.status));
   if (canPlan) {
     action += planned
       ? `<button class="btn lavender" type="button" data-action="unplan" data-id="${esc(activity.id)}">В планах · убрать ${icons.bookmark(20)}</button>`
@@ -467,28 +540,29 @@ async function renderActivity(id, token) {
     const location = place(s);
     if (location || s.previousRoom) facts.push(`<li>${icons.pin(22)}<span><small>Где</small>${esc(location)}${s.previousRoom ? `<em>Перенесли из ауд. ${esc(s.previousRoom)}</em>` : ''}</span></li>`);
   }
-  if (activity.guestPass) facts.push(`<li>${icons.user(22)}<span><small>Проход в корпус</small>Гостевой пропуск<em class="plain">Вы учитесь не в МИСИС — пропуск оформим по записи, возьмите паспорт</em></span></li>`);
+  if (activity.guestPass) facts.push(`<li>${icons.user(22)}<span><small>Проход в корпус</small>Нужен гостевой пропуск</span></li>`);
   if (activity.deadline) facts.push(`<li>${icons.flag(22)}<span><small>Заявки до</small>${longDate(activity.deadline)}, ${time(activity.deadline)}${deadlinePassed ? '<em>Приём закрыт</em>' : ''}</span></li>`);
   if (activity.teamSize) facts.push(`<li>${icons.users(22)}<span><small>Команда</small>${esc(activity.teamSize)}</span></li>`);
   if (activity.format && activity.kind !== 'hackathon') facts.push(`<li>${icons.briefcase(22)}<span><small>Формат</small>${esc(activity.format)}</span></li>`);
   if (activity.startLabel) facts.push(`<li>${icons.clock(22)}<span><small>Старт</small>${esc(activity.startLabel)}</span></li>`);
-  if (!activity.teamSize) facts.push(`<li>${icons.user(22)}<span><small>Для кого</small>${esc(activity.audience)}</span></li>`);
+  if (api.isMock && !activity.external && activity.access) {
+    facts.push(`<li>${icons.home(22)}<span><small>Кому доступно · демо</small>${esc(activity.access.label)}${activity.audience ? `<em class="plain">${esc(activity.audience)}</em>` : ''}</span></li>`);
+  } else if (!activity.teamSize && activity.audience) facts.push(`<li>${icons.user(22)}<span><small>Для кого</small>${esc(activity.audience)}</span></li>`);
   if (!activity.courseId) facts.push(`<li>${activity.origin.scope === 'external' ? icons.arrowUpRight(22) : icons.home(22)}<span><small>Организатор</small>${esc(activity.origin.name)}<em class="plain">${activity.origin.scope === 'external' ? 'Вне МИСИС: регистрация на сайте организатора' : 'В МИСИС'}</em></span></li>`);
 
   page(`
     ${innerBar()}
     <div class="poster ${esc(activity.color)}">
-      <span class="mono">${esc(activity.series)}</span>
-      ${art(activity.art, { className: 'poster-art' })}
-      <span class="poster-number">${esc(activity.number)}</span>
+      ${pills([kind, s?.startsAt ? shortDate(s.startsAt) : '', activity.clubId ? '' : activity.series])}
+      ${clubLogo(activity.clubId, 'poster-logo')}
+      <h1 class="poster-title">${esc(activity.title)} ${demoMark(activity)}</h1>
     </div>
-    <p class="mono accent">${esc(kind)} <i>/</i> ${esc(stage)}</p>
-    <h1 class="title tight">${esc(activity.title)}</h1>
     <p class="lead">${esc(activity.description)}</p>
     <ul class="facts">${facts.join('')}</ul>
-    ${activity.course ? `<div class="rows">${linkRow({ href: `#/course/${activity.course.id}`, icon: 'book', title: activity.course.title, meta: 'Все уроки и задания курса' })}</div>` : ''}
+    ${activity.course ? `<div class="rows">${linkRow({ href: `#/course/${activity.course.id}`, icon: 'book', title: activity.course.title, meta: api.isMock ? 'Все уроки и задания курса' : 'Все уроки курса' })}</div>` : ''}
     <div class="actions">${action}</div>
-    ${similar.length ? `<h2>Похожее</h2><div class="rows">${similar.map(item => row({ href: `#/activity/${item.id}`, item, title: item.title })).join('')}</div>` : ''}`, { inner: true });
+    ${similarResult.items?.length ? `<h2>Похожее</h2><div class="rows">${similarResult.items.map(item => row({ href: `#/activity/${item.id}`, item, title: item.title })).join('')}</div>` : ''}
+    ${similarResult.error && similarResult.error.code !== 'NOT_FOUND' ? '<p class="hint">Не удалось загрузить похожие события.</p><button class="btn ghost" type="button" data-action="retry">Повторить</button>' : ''}`, { inner: true });
 }
 
 async function doRegister(id, button) {
@@ -500,7 +574,7 @@ async function doRegister(id, button) {
     if (api.isMock) {
       const activity = await api.getActivity(id);
       ui.tab = 'my';
-      if (activity.session) ui.cal.anchor = dayKey(activity.session.startsAt);
+      if (activity.session) ui.cal.anchor = ui.cal.selected = dayKey(activity.session.startsAt);
       go('#/my');
     } else render();
   } catch (error) {
@@ -515,25 +589,31 @@ async function doRegister(id, button) {
 
 function calRange() {
   const { view, anchor } = ui.cal;
-  if (view === 'week' || view === 'list') {
+  if (view === 'list') {
     const from = weekStart(anchor);
-    return { from, to: addDays(from, view === 'list' ? 13 : 6) };
+    return { from, to: addDays(from, 13) };
   }
-  const days = CAL_VIEWS.find(item => item.id === view).days;
-  return { from: anchor, to: addDays(anchor, days - 1) };
+  // Месяц целыми неделями: с понедельника первой недели до воскресенья последней.
+  const first = monthStart(anchor);
+  const last = addDays(shiftMonth(first, 1), -1);
+  return { from: weekStart(first), to: addDays(weekStart(last), 6) };
 }
 
 function shiftCalendar(direction) {
-  const { view } = ui.cal;
-  const step = { week: 7, '3day': 3, day: 1, list: 14 }[view];
-  ui.cal.anchor = addDays(view === 'week' || view === 'list' ? weekStart(ui.cal.anchor) : ui.cal.anchor, direction * step);
+  if (ui.cal.view === 'list') {
+    ui.cal.anchor = addDays(weekStart(ui.cal.anchor), direction * 14);
+  } else {
+    ui.cal.anchor = shiftMonth(ui.cal.anchor, direction);
+    const today = todayKey();
+    ui.cal.selected = monthStart(today) === monthStart(ui.cal.anchor) ? today : monthStart(ui.cal.anchor);
+  }
   updateCalendar();
 }
 
 async function renderMy(token) {
   page(`
     ${mainBar()}
-    ${pageHead('Моё расписание', 'Расписание', 'Занятия и мероприятия, на которые ты записался, и афиша ITAM')}
+    ${pageHead('', 'Расписание', 'Твои занятия и открытые события ITAM')}
     <div id="cal-next"></div>
     <div class="cal-controls">
       <div class="segmented" role="tablist" aria-label="Вид расписания">
@@ -546,10 +626,9 @@ async function renderMy(token) {
         <button class="chip" type="button" data-action="cal-today">Сегодня</button>
       </div>
       <div class="cal-legend">
-        <span><i class="sw mine"></i>Мои записи</span>
-        <span><i class="sw planned"></i>В планах</span>
-        <button class="toggle" type="button" data-action="cal-public" aria-pressed="${ui.cal.showPublic}"><i class="sw public"></i>Афиша ITAM</button>
-        <span><i class="sw deadline"></i>Дедлайн</span>
+        <span><i class="dot-mine"></i>Мои</span>
+        <span><i class="dot-deadline"></i>Дедлайны</span>
+        <button class="toggle" type="button" data-action="cal-public" aria-pressed="${ui.cal.showPublic}"><i class="dot-public"></i>Афиша ITAM</button>
       </div>
     </div>
     <div id="cal-body">${loading()}</div>`, { className: 'wide' });
@@ -559,37 +638,29 @@ async function renderMy(token) {
 let calToken = 0;
 async function updateCalendar() {
   const token = ++calToken;
-  const { from, to } = calRange();
   const body = document.querySelector('#cal-body');
   if (!body) return;
+  const { from, to } = calRange();
 
-  document.querySelector('#cal-range').textContent = rangeLabel(from, to);
+  document.querySelector('#cal-range').textContent = ui.cal.view === 'list' ? rangeLabel(from, to) : monthTitle(ui.cal.anchor);
   document.querySelectorAll('[data-action="cal-view"]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.view === ui.cal.view)));
   document.querySelector('[data-action="cal-public"]').setAttribute('aria-pressed', String(ui.cal.showPublic));
-  const next = document.querySelector('#cal-next');
-  let data;
-  try {
-    data = await api.getCalendar({ from, to });
-  } catch (error) {
+  const data = await api.getCalendarWindow({ from, to }).catch(error => {
     if (token === calToken && body.isConnected) {
-      next.innerHTML = '';
-      body.innerHTML = `<p class="empty" role="alert">${esc(error.message || 'Не удалось загрузить расписание.')}</p><button class="btn ghost" type="button" data-action="retry-calendar">Повторить</button>`;
+      document.querySelector('#cal-next').replaceChildren();
+      body.innerHTML = `<p class="empty">${esc(error.message)}</p><button class="btn ghost" type="button" data-action="retry-calendar">Повторить</button>`;
     }
-    return;
-  }
-  if (token !== calToken || !body.isConnected) return;
-  next.innerHTML = nextCard(data.next);
+    return null;
+  });
+  if (!data || token !== calToken || !body.isConnected) return;
+  document.querySelector('#cal-next').innerHTML = nextCard(data.next);
 
   const items = data.items.filter(item => item.mine || ui.cal.showPublic);
   const deadlines = data.deadlines.filter(item => item.mine || ui.cal.showPublic);
   const days = [];
   for (let key = from; key <= to; key = addDays(key, 1)) days.push(key);
 
-  body.innerHTML = ui.cal.view === 'list' ? agenda(days, items, deadlines) : grid(days, items, deadlines);
-  const mineCount = data.items.filter(item => item.mine).length;
-  if (!mineCount && ui.cal.view !== 'list') {
-    body.insertAdjacentHTML('beforeend', `<p class="hint cal-hint">В эти дни у тебя нет записей. ${ui.cal.showPublic ? 'Пунктиром показана афиша ITAM: нажми на событие, чтобы записаться.' : 'Включи «Афиша ITAM», чтобы увидеть, что проходит.'}</p>`);
-  }
+  body.innerHTML = ui.cal.view === 'list' ? agenda(days, items, deadlines) : monthView(days, items, deadlines);
 }
 
 function nextCard(next) {
@@ -607,123 +678,35 @@ function nextCard(next) {
     </div>`;
 }
 
-// Раскладка пересекающихся событий по колонкам (как в Google Календаре).
-function layoutDay(events) {
-  const sorted = events.slice().sort((a, b) => a.start - b.start || b.end - a.end);
-  const placed = [];
-  let cluster = [];
-  let clusterEnd = -1;
-  const flush = () => {
-    const lanes = Math.max(...cluster.map(item => item.lane)) + 1;
-    cluster.forEach(item => { item.lanes = lanes; });
-    cluster = [];
-  };
-  for (const event of sorted) {
-    if (cluster.length && event.start >= clusterEnd) flush();
-    const used = new Set(cluster.filter(item => item.end > event.start).map(item => item.lane));
-    let lane = 0;
-    while (used.has(lane)) lane += 1;
-    event.lane = lane;
-    cluster.push(event);
-    placed.push(event);
-    clusterEnd = Math.max(clusterEnd, event.end);
-  }
-  if (cluster.length) flush();
-  return placed;
-}
+const isAllDay = item => isMultiDay(item) || (new Date(item.endsAt) - new Date(item.startsAt)) >= 12 * 3.6e6;
 
-const isAllDay = item => dayKey(item.startsAt) !== lastEventDay(item.endsAt) || (new Date(item.endsAt) - new Date(item.startsAt)) >= 12 * 3.6e6;
-
-function evClass(item) {
-  return ['ev', item.mine ? `mine ${item.color}` : 'public', item.status ?? '', item.external ? 'external' : ''].join(' ');
-}
-
-function evTag(item, inner, extra = '') {
-  const label = esc(`${item.title}, ${timeRange(item.startsAt, item.endsAt)}${item.status === 'attended' ? ', посещено' : item.status === 'missed' ? ', пропущено' : item.status === 'planned' ? ', в планах' : item.mine ? ', вы записаны' : ''}${item.external ? ', вне МИСИС' : ''}`);
-  return item.activityId
-    ? `<a class="${evClass(item)}" href="#/activity/${esc(item.activityId)}" aria-label="${label}" ${extra}>${inner}</a>`
-    : `<span class="${evClass(item)}" role="button" tabindex="0" data-action="history-item" data-title="${label}" aria-label="${label}" ${extra}>${inner}</span>`;
-}
-
-function grid(days, items, deadlines) {
+// Месяц: сетка дней с точками событий, под ней — список выбранного дня.
+function monthView(days, items, deadlines) {
   const today = todayKey();
-  const HOUR = 48;
-  const timed = items.filter(item => !isAllDay(item));
-  const allDay = items.filter(isAllDay);
-
-  // Окно часов подстраивается под события: час до первого и час после последнего, минимум 8 часов.
-  let startHour = timed.length ? 24 : 10;
-  let endHour = timed.length ? 0 : 20;
-  timed.forEach(item => {
-    startHour = Math.min(startHour, Math.max(0, Math.floor(minutesOfDay(item.startsAt) / 60) - 1));
-    endHour = Math.max(endHour, Math.min(24, (Math.ceil(minutesOfDay(item.endsAt) / 60) || 24) + 1));
-  });
-  if (days.includes(today)) {
-    const nowHour = Math.floor(minutesOfDay(new Date().toISOString()) / 60);
-    if (nowHour >= 8) { startHour = Math.min(startHour, nowHour); endHour = Math.max(endHour, Math.min(24, nowHour + 1)); }
-  }
-  startHour = Math.max(0, Math.min(startHour, endHour - 8));
-  const hours = [];
-  for (let h = startHour; h < endHour; h += 1) hours.push(h);
-  const height = hours.length * HOUR;
-  const toY = minutes => ((minutes - startHour * 60) / 60) * HOUR;
-  const compact = days.length === 7;
-
-  const head = days.map(key => `
-    <div class="cal-day ${key === today ? 'today' : ''}">
-      <span>${esc(weekdayShort(keyToIso(key)))}</span><b>${dayNumber(key)}</b>
-    </div>`).join('');
-
-  // Многодневные события и дедлайны — в полосе «весь день» над сеткой.
-  const strip = [
-    ...allDay.map(item => {
-      const startIndex = days.indexOf(dayKey(item.startsAt));
-      const a = startIndex === -1 ? 0 : startIndex;
-      const endIndex = days.indexOf(lastEventDay(item.endsAt));
-      const b = endIndex === -1 ? days.length - 1 : endIndex;
-      return evTag(item, `<span>${esc(item.title)}</span>`, `style="grid-column:${a + 1}/${b + 2}"`);
-    }),
-    ...deadlines.map(item => {
-      const col = days.indexOf(dayKey(item.date)) + 1;
-      return `<a class="ev deadline" href="${esc(item.href)}" style="grid-column:${col}" aria-label="${esc(`Дедлайн: ${item.title}, до ${time(item.date)}`)}">${icons.flag(12)}${compact ? '' : `<span>${esc(`${item.kind === 'homework' ? 'Сдать' : 'Заявки'}: ${item.title}`)}</span>`}</a>`;
-    }),
-  ];
-
-  const columns = days.map(key => {
-    const events = layoutDay(timed.filter(item => dayKey(item.startsAt) === key).map(item => ({
-      item, start: minutesOfDay(item.startsAt), end: Math.max(minutesOfDay(item.startsAt) + 20, minutesOfDay(item.endsAt) || 24 * 60),
-    })));
-    const blocks = events.map(({ item, start, end, lane, lanes }) => {
-      const top = toY(start);
-      const h = Math.max(22, toY(end) - top - 2);
-      // В узкой неделе пересечения не делят колонку, а сдвигаются внахлёст, как в Google Календаре.
-      const style = compact
-        ? `style="top:${top}px;height:${h}px;left:${lane * 28}%;width:calc(${100 - lane * 28}% - 2px);z-index:${lane + 1}"`
-        : `style="top:${top}px;height:${h}px;left:calc(${(lane / lanes) * 100}% + 1px);width:calc(${100 / lanes}% - 2px)"`;
-      const status = item.status === 'attended' ? icons.check(12) : '';
-      const inner = `<span class="ev-time">${status}${time(item.startsAt)}</span><span class="ev-title">${esc(item.title)}</span>${!compact && item.room ? `<span class="ev-place">${esc(place(item, { short: true }))}</span>` : ''}`;
-      return evTag(item, inner, style);
-    }).join('');
-    let nowLine = '';
-    if (key === today) {
-      const minutes = minutesOfDay(new Date().toISOString());
-      if (minutes >= startHour * 60 && minutes <= endHour * 60) nowLine = `<i class="now" style="top:${toY(minutes)}px"></i>`;
-    }
-    return `<div class="cal-col ${key === today ? 'today' : ''}">${blocks}${nowLine}</div>`;
+  const selected = ui.cal.selected ?? today;
+  const currentMonth = monthStart(ui.cal.anchor);
+  const onDay = key => items.filter(item => dayKey(item.startsAt) <= key && lastEventDay(item.endsAt) >= key);
+  const cells = days.map(key => {
+    const list = onDay(key);
+    const dots = [
+      list.some(item => item.mine) ? '<i class="dot-mine"></i>' : '',
+      list.some(item => !item.mine) ? '<i class="dot-public"></i>' : '',
+      deadlines.some(item => dayKey(item.date) === key) ? '<i class="dot-deadline"></i>' : '',
+    ].join('');
+    const cls = ['month-day', monthStart(key) !== currentMonth ? 'out' : '', key === today ? 'today' : '', key === selected ? 'selected' : ''].join(' ');
+    const label = capitalize(`${weekdayLong(keyToIso(key))}, ${longDate(keyToIso(key))}${list.length ? `, событий: ${list.length}` : ''}`);
+    return `<button class="${cls}" type="button" data-action="cal-day" data-day="${key}" aria-label="${esc(label)}" aria-pressed="${key === selected}"><b>${dayNumber(key)}</b><span class="month-dots">${dots}</span></button>`;
   }).join('');
-
+  const dayList = agenda([selected], items, deadlines, { emptyText: 'В этот день ничего нет.' });
   return `
-    <div class="cal ${compact ? 'compact' : ''}" style="--days:${days.length}">
-      <div class="cal-head"><span class="cal-gutter"></span>${head}</div>
-      ${strip.length ? `<div class="cal-strip"><span class="cal-gutter">весь<br>день</span><div class="cal-strip-grid">${strip.join('')}</div></div>` : ''}
-      <div class="cal-grid" style="height:${height}px">
-        <div class="cal-hours">${hours.map(h => `<span style="top:${(h - startHour) * HOUR}px">${String(h).padStart(2, '0')}:00</span>`).join('')}</div>
-        <div class="cal-cols">${columns}</div>
-      </div>
-    </div>`;
+    <div class="month" role="group" aria-label="${esc(monthTitle(ui.cal.anchor))}">
+      <div class="month-head">${WEEKDAYS.map(day => `<span>${day}</span>`).join('')}</div>
+      <div class="month-grid">${cells}</div>
+    </div>
+    <div class="month-agenda">${dayList}</div>`;
 }
 
-function agenda(days, items, deadlines) {
+function agenda(days, items, deadlines, { emptyText } = {}) {
   const today = todayKey();
   const blocks = days.map(key => {
     const dayItems = items.filter(item => dayKey(item.startsAt) <= key && lastEventDay(item.endsAt) >= key);
@@ -734,13 +717,14 @@ function agenda(days, items, deadlines) {
       ...dayItems.map(item => {
         const timeLabel = isAllDay(item) ? 'весь день' : time(item.startsAt);
         const statusText = { attended: 'Посещено', missed: 'Пропущено', registered: 'Вы записаны', planned: 'В планах' }[item.status] ?? 'Афиша ITAM';
-        const inner = `<span class="agenda-time">${timeLabel}</span><span><strong>${esc(item.title)}</strong><small>${join([statusText, item.room ? place(item, { short: true }) : item.building])}</small></span>`;
+        const inner = `<span class="agenda-time">${timeLabel}</span><span><strong>${esc(item.title)}</strong><small>${join([statusText, item.external && 'Вне МИСИС', item.room ? place(item, { short: true }) : item.building])}</small></span>`;
         const cls = `agenda-row ${item.mine ? `mine ${item.color}` : 'public'} ${item.status ?? ''}`;
         return item.activityId ? `<a class="${cls}" href="#/activity/${esc(item.activityId)}">${inner}</a>` : `<span class="${cls}">${inner}</span>`;
       }),
     ];
     return `<section class="agenda-day ${key === today ? 'today' : ''}"><h3>${esc(key === today ? `Сегодня, ${longDate(keyToIso(key))}` : capitalize(`${weekdayLong(keyToIso(key))}, ${longDate(keyToIso(key))}`))}</h3>${rows.join('')}</section>`;
   }).join('');
+  if (!blocks && emptyText) return `<p class="empty">${esc(emptyText)} ${ui.cal.showPublic ? '' : 'Включи «Афиша ITAM» или '}<a class="inline-link" href="#/catalog" data-tab>загляни в каталог</a>.</p>`;
   return blocks || `<p class="empty">За эти две недели ничего нет. ${ui.cal.showPublic ? '' : 'Включи «Афиша ITAM» или '}<a class="inline-link" href="#/catalog" data-tab>загляни в каталог</a>.</p>`;
 }
 
@@ -933,7 +917,7 @@ async function renderProfile(token) {
     ${mainBar()}
     <div class="person">
       <span class="avatar">${esc(user.firstName.slice(0, 1).toLocaleUpperCase('ru'))}</span>
-      <span><small class="eyebrow">Профиль участника</small><strong>${esc(`${user.firstName} ${user.lastName}`.trim())}</strong><small>${esc(user.role)}</small></span>
+      <span><strong>${esc(`${user.firstName} ${user.lastName}`.trim())}</strong><small>${esc(user.role)}</small></span>
     </div>
 
     ${stats ? `<a class="summary" href="#/stats">
@@ -956,9 +940,9 @@ async function renderProfile(token) {
 
     <div class="section-head"><h2>Интересы</h2><button class="more" type="button" data-action="interests">Изменить ${icons.arrowRight(16)}</button></div>
     <div class="chips wrap">${user.interests.length ? user.interests.map(item => `<span class="chip lavender">${esc(item)}</span>`).join('') : '<button class="chip" type="button" data-action="interests">+ Добавить</button>'}</div>
-    ${api.isMock ? `<div class="section-head"><h2>Где учусь</h2><button class="more" type="button" data-action="education">Изменить ${icons.arrowRight(16)}</button></div>
-    <p class="muted">${user.fromMisis ? 'НИТУ МИСИС' : esc(user.university || 'Другой вуз')}${user.fromMisis ? '' : ' · на очные события в кампусе — гостевой пропуск'}</p>
-    <div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.sparkle(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
+    <div class="section-head"><h2>Где учусь</h2><button class="more" type="button" data-action="education">Изменить ${icons.arrowRight(16)}</button></div>
+    <p class="muted">${user.fromMisis ? 'В профиле указано: НИТУ МИСИС' : esc(user.university || 'Другой вуз')}${api.isMock && user.institute ? ` · ${esc(user.institute.title)}` : ''}${api.isMock && user.group ? ` · группа ${esc(user.group)}` : ''}</p>
+    ${api.isMock ? `<div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.sparkle(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
     <button class="link center" type="button" data-action="reset">Сбросить демо-данные</button>` : ''}`);
 }
 
@@ -1043,8 +1027,8 @@ async function renderClub(id, token) {
     ${innerBar()}
     <div class="poster ${esc(club.color)} club">
       <span class="mono">${club.eyebrow.split(' / ').map(esc).join(' <i>/</i> ')}</span>
-      ${art(club.art, { className: 'poster-art' })}
-      <span class="poster-name">${esc(club.title).replace('-', '-<br>')}</span>
+      ${clubLogo(club.id, 'poster-logo')}
+      <span class="poster-name">${esc(club.title).replace('-', '-<br>')} ${demoMark(club)}</span>
     </div>
     <h2>Чем занимается клуб</h2>
     <p class="lead">${esc(club.about)}</p>
@@ -1071,10 +1055,8 @@ function courseStatus(course) {
 function courseRow(course) {
   const next = course.nextLesson ? `Урок ${shortDate(course.nextLesson.session.startsAt)}, ${time(course.nextLesson.session.startsAt)}` : 'Уроков пока нет';
   const hw = course.openHomework ? countLabel(course.openHomework, 'задание', 'задания', 'заданий') : '';
-  const { done, total } = course.progress;
-  const percent = total ? Math.round((done / total) * 100) : 0;
   return `<a class="row" href="#/course/${esc(course.id)}">${thumb(course)}<span class="row-body"><strong>${esc(course.title)}</strong><small>${join([next, hw])}</small>
-    <span class="meter thin" aria-label="Пройдено уроков"><i style="width:${percent}%"></i></span></span>${icons.arrowRight(18)}</a>`;
+    <span class="meter thin" aria-label="Пройдено уроков"><i style="width:${(course.progress.total ? Math.round((course.progress.done / course.progress.total) * 100) : 0)}%"></i></span></span>${icons.arrowRight(18)}</a>`;
 }
 
 const HW_STATUS = {
@@ -1105,13 +1087,11 @@ async function renderCourse(id, token) {
 
   page(`
     ${innerBar()}
-    <div class="poster ${esc(course.color)}">
-      <span class="mono">ITAM EDUCATION</span>
-      ${art(course.art, { className: 'poster-art' })}
-      <span class="poster-number">${esc(String(course.progress.total).padStart(2, '0'))}</span>
+    <div class="poster ${esc(course.color)} ${course.cover ? 'photo' : ''}">
+      ${courseCover(course, 'poster-cover')}
+      ${pills(['Курс', course.semester, `${course.progress.total} уроков`])}
+      <h1 class="poster-title">${esc(course.title)} ${demoMark(course)}</h1>
     </div>
-    <p class="mono accent">Курс <i>/</i> ${esc(course.semester)}</p>
-    <h1 class="title tight">${esc(course.title)}</h1>
     <p class="lead">${esc(course.about)}</p>
     ${course.enrolled ? `
       <div class="goal">
@@ -1122,6 +1102,7 @@ async function renderCourse(id, token) {
       <ul class="facts">
         <li>${icons.user(22)}<span><small>Уровень</small>${esc(course.level)}</span></li>
         <li>${icons.pin(22)}<span><small>Формат</small>${esc(course.format)}</span></li>
+        ${api.isMock ? `<li>${icons.home(22)}<span><small>Кому доступно · демо</small>Студентам всех институтов МИСИС</span></li>` : ''}
       </ul>`}
     ${action ? `<div class="actions">${action}</div>` : ''}
     ${course.homeworks.length ? `<h2>Задания</h2><div class="rows">${course.homeworks.map(hw => homeworkRow(hw, { withCourse: false })).join('')}</div>` : ''}
@@ -1398,6 +1379,8 @@ async function togglePlan(control) {
   }
 }
 
+// ---------- Обратная связь и апелляция ----------
+
 async function removePersonalLink(control, remove, message) {
   control.disabled = true;
   try {
@@ -1409,8 +1392,6 @@ async function removePersonalLink(control, remove, message) {
     control.disabled = false;
   }
 }
-
-// ---------- Обратная связь и апелляция ----------
 
 const FEEDBACK_TYPES = [
   { id: 'idea', label: 'Идея', placeholder: 'Что добавить или улучшить?' },
@@ -1465,50 +1446,131 @@ function applyStartParam() {
   const param = startParam();
   if (!param || (location.hash && location.hash !== '#/')) return;
   const [name, ...rest] = param.split('_');
-  const route = DEEPLINKS[name]?.(rest.join('_'));
-  if (route) location.replace(route);
+  if (!Object.hasOwn(DEEPLINKS, name)) return;
+  const route = DEEPLINKS[name](rest.join('_'));
+  if (route === location.hash) return;
+  location.replace(route);
+  return true;
 }
 
 // ---------- Стартовый экран для новых участников ----------
-// Один экран: интересы для подборки и вуз. Всё можно пропустить и поменять в профиле.
+// Два коротких шага: интересы для подборки, потом где учишься. Всё можно пропустить и поменять в профиле.
 
-function educationFields({ fromMisis, university }) {
+const GROUP_RE = /^[А-ЯЁ]{2,6}-\d{2}-\d{1,3}$/;
+const normalizeGroup = value => value.trim().toLocaleUpperCase('ru').replace(/[\s–—_]+/g, '-').replace(/-+/g, '-');
+
+function educationFields({ fromMisis, university, institute, group = '' }, institutes) {
   return `
+    <div class="study ${fromMisis ? '' : 'hidden'}" data-institute>
+      <fieldset class="institutes" ${api.isMock ? '' : 'disabled'}>
+        <legend>Институт</legend>
+        <div class="chips wrap">${institutes.map(item => `<label class="chip pick"><input type="radio" name="institute" value="${esc(item.id)}" ${institute?.id === item.id ? 'checked' : ''}><span>${esc(item.short)}</span></label>`).join('')}</div>
+        <small class="hint small" data-institute-title>${esc(institutes.find(item => item.id === institute?.id)?.title ?? '')}</small>
+      </fieldset>
+      <label class="field" data-group-field>
+        <span>Академическая группа</span>
+        <input name="group" value="${esc(group)}" placeholder="БИВТ-25-15" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" maxlength="14" aria-describedby="group-hint" ${api.isMock ? '' : 'disabled'}>
+        <small class="hint small" id="group-hint" data-group-hint>${api.isMock ? 'Демо. Формат группы: БИВТ-25-15. Можно указать позже.' : 'Сохранение института и группы пока недоступно.'}</small>
+      </label>
+    </div>
     <label class="choice check">
       <input type="checkbox" name="notMisis" ${fromMisis ? '' : 'checked'}>
-      <span><strong>Я учусь не в МИСИС</strong><small>Курсы и события ITAM открыты и для студентов других вузов. На очные встречи в кампусе оформим гостевой пропуск.</small></span>
+      <span><strong>Я учусь не в МИСИС</strong></span>
     </label>
-    <label class="field ${fromMisis ? 'hidden' : ''}" data-university><span>Вуз (необязательно)</span><input name="university" value="${esc(university)}" placeholder="Например, МФТИ или ВШЭ" autocomplete="organization"></label>`;
+    <label class="field ${fromMisis ? 'hidden' : ''}" data-university><span>Вуз (необязательно)</span><input name="university" value="${esc(university)}" maxlength="120" placeholder="Например, МФТИ или ВШЭ" autocomplete="organization"></label>`;
 }
 
-function bindEducation(form) {
-  form.notMisis.addEventListener('change', () => form.querySelector('[data-university]').classList.toggle('hidden', !form.notMisis.checked));
+function bindEducation(form, institutes) {
+  form.notMisis.addEventListener('change', () => {
+    form.querySelector('[data-university]').classList.toggle('hidden', !form.notMisis.checked);
+    form.querySelector('[data-institute]').classList.toggle('hidden', form.notMisis.checked);
+  });
+  if (!api.isMock) return;
+  form.querySelectorAll('input[name="institute"]').forEach(input => input.addEventListener('change', () => {
+    form.querySelector('[data-institute-title]').textContent = institutes.find(item => item.id === input.value)?.title ?? '';
+    haptic('light');
+  }));
+  // Группа: подсказка формата, ошибка только после ухода с поля.
+  const groupInput = form.group;
+  const hint = form.querySelector('[data-group-hint]');
+  const checkGroup = () => {
+    const value = normalizeGroup(groupInput.value);
+    const bad = value !== '' && !GROUP_RE.test(value);
+    groupInput.toggleAttribute('aria-invalid', bad);
+    hint.classList.toggle('error', bad);
+    hint.textContent = bad ? 'Формат как в расписании: буквы, год, номер — БИВТ-25-15' : 'Как в расписании МИСИС. Можно указать позже.';
+    return !bad;
+  };
+  groupInput.addEventListener('blur', () => { groupInput.value = normalizeGroup(groupInput.value); checkGroup(); });
+  groupInput.addEventListener('input', () => { if (groupInput.hasAttribute('aria-invalid')) checkGroup(); });
+  form.checkGroup = () => form.notMisis.checked || checkGroup();
+}
+function educationValue(form) {
+  const value = { fromMisis: !form.notMisis.checked, university: form.university.value };
+  if (!api.isMock) return value;
+  return { ...value, institute: form.querySelector('input[name="institute"]:checked')?.value ?? '', group: normalizeGroup(form.group.value) };
 }
 
-async function renderWelcome(token) {
-  const [user, options] = await Promise.all([api.getMe(), api.listInterestOptions()]);
+const listDemoInstitutes = () => api.isMock ? api.listInstitutes() : [];
+
+async function renderWelcome(token, { user: currentUser, destination } = {}) {
+  const [user, options, institutes] = await Promise.all([currentUser ?? api.getMe(), api.listInterestOptions(), listDemoInstitutes()]);
   if (token !== ui.token) return;
-  const selected = new Set(user.interests);
+  const draftKey = `itam.onboarding.interests.${user.id}`;
+  let draft;
+  if (!api.isMock) {
+    try { draft = JSON.parse(sessionStorage.getItem(draftKey)); } catch { /* Черновик необязателен. */ }
+    document.body.dataset.screen = 'welcome';
+    setBackButton(false);
+  }
+  const selected = new Set((Array.isArray(draft) ? draft : user.interests).filter(item => options.includes(item)));
   page(`
-    <header class="bar"><span class="logo">it:am</span></header>
-    <form class="welcome form" id="welcome-form" novalidate>
-      ${pageHead('Добро пожаловать в ITAM', `Привет, ${user.firstName}!`, 'Выбери темы, которые интересны. По ним соберём подборку курсов, хакатонов и митапов.')}
-      <fieldset><legend class="sr-only">Интересы</legend>
+    <form class="welcome form" id="welcome-form" novalidate data-step="1">
+      <header class="welcome-top">
+        <img class="welcome-logo" src="https://itatmisis.ru/images/itam.svg" alt="ITAM" width="64" height="20">
+        <button class="welcome-back" type="button" data-back>${icons.chevronLeft(18)}Назад</button>
+        <span class="welcome-progress" aria-hidden="true"><i></i><i></i></span>
+        ${api.isMock ? '<span class="demo-tag">Демо</span>' : ''}
+      </header>
+
+      <section class="welcome-step" data-step-1>
+        <p class="welcome-hello">Привет, ${esc(user.firstName)}</p>
+        <h1 class="welcome-q">Что тебе интересно?</h1>
+        <p class="welcome-note">По этим темам подберём курсы и события. Остальное тоже будет в каталоге.</p>
         <div class="chips wrap">${options.map(item => `<button class="chip ${selected.has(item) ? 'on' : ''}" type="button" data-interest="${esc(item)}" aria-pressed="${selected.has(item)}">${esc(item)}</button>`).join('')}</div>
-      </fieldset>
-      ${educationFields(user)}
+      </section>
+
+      <section class="welcome-step" data-step-2 hidden>
+        <h1 class="welcome-q">Где ты учишься?</h1>
+        <p class="welcome-note">${api.isMock ? 'В демо от выбора института зависят подсказки о доступности.' : 'Эти данные можно изменить в профиле.'}</p>
+        ${educationFields(user, institutes)}
+      </section>
+
+      <p class="hint" role="alert" hidden></p>
       <div class="welcome-actions">
-        <button class="btn orange" type="submit" data-count>Выбери хотя бы одну тему</button>
-        <button class="link center" type="button" data-skip>Пропустить, выберу позже</button>
+        <button class="btn orange" type="submit" data-count>Дальше</button>
+        <button class="link" type="button" data-skip>Пропустить</button>
       </div>
     </form>`, { bare: true });
 
   const form = document.querySelector('#welcome-form');
   const submit = form.querySelector('[data-count]');
-  const sync = () => {
-    submit.disabled = !selected.size;
-    submit.innerHTML = selected.size ? `Собрать подборку · ${countLabel(selected.size, 'тема', 'темы', 'тем')} ${icons.arrowRight(20)}` : 'Выбери хотя бы одну тему';
+  const skip = form.querySelector('[data-skip]');
+  const notice = form.querySelector('[role="alert"]');
+  const buttons = Array.from(form.querySelectorAll('button'));
+  let saving = false;
+  const steps = [form.querySelector('[data-step-1]'), form.querySelector('[data-step-2]')];
+  let step = 1;
+  const show = next => {
+    step = next;
+    form.dataset.step = String(step);
+    steps.forEach((node, i) => { node.hidden = i !== step - 1; });
+    submit.textContent = step === 1 ? 'Дальше' : 'Готово';
+    skip.textContent = step === 1 ? 'Пропустить' : 'Заполню позже';
+    sync();
+    window.scrollTo(0, 0);
   };
+  const sync = () => { submit.disabled = step === 1 && !selected.size; };
   form.querySelectorAll('[data-interest]').forEach(button => button.addEventListener('click', () => {
     const value = button.dataset.interest;
     if (selected.has(value)) selected.delete(value); else selected.add(value);
@@ -1517,36 +1579,87 @@ async function renderWelcome(token) {
     haptic('light');
     sync();
   }));
-  bindEducation(form);
-  sync();
-  const finish = async interests => {
-    await api.completeOnboarding({ interests, fromMisis: !form.notMisis.checked, university: form.university.value });
-    ui.onboarded = true;
-    haptic('success');
-    if (interests.length) toast('Подборка готова — она на главной');
-    ui.depth = 0;
-    location.replace('#/');
+  bindEducation(form, institutes);
+  show(!api.isMock && user.onboardingStep === 'interests' ? 2 : 1);
+  const save = async skipStep => {
+    if (saving) return;
+    if (step === 2 && !skipStep && form.checkGroup && !form.checkGroup()) { form.group.focus(); return; }
+    saving = true;
+    buttons.forEach(button => { button.disabled = true; });
+    notice.hidden = true;
+    try {
+      if (step === 1) {
+        if (!api.isMock) {
+          if (ui.httpUser.onboardingStep === 'welcome') ui.httpUser = await api.advanceOnboarding();
+          if (ui.httpUser.onboarded) {
+            go(destination || '#/', { replace: true });
+            return;
+          }
+          // Сервер хранит шаг, черновик выбора остаётся в текущей вкладке.
+          try { sessionStorage.setItem(draftKey, JSON.stringify([...selected])); } catch { /* Продолжаем без черновика. */ }
+        }
+        show(2);
+        return;
+      }
+      const study = skipStep ? { fromMisis: user.fromMisis, university: user.university } : educationValue(form);
+      const updated = await api.completeOnboarding({ interests: [...selected], ...study });
+      if (!api.isMock) {
+        ui.httpUser = updated;
+        try { sessionStorage.removeItem(draftKey); } catch { /* Черновик необязателен. */ }
+      }
+      if (!form.isConnected) return;
+      ui.onboarded = true;
+      haptic('success');
+      if (selected.size) toast('Подборка на главной');
+      ui.depth = 0;
+      go(destination || (!api.isMock && skipStep && !selected.size ? '#/catalog' : '#/'), { replace: true });
+    } catch (error) {
+      notice.textContent = error.message;
+      notice.hidden = false;
+    } finally {
+      saving = false;
+      buttons.forEach(button => { button.disabled = false; });
+      sync();
+    }
   };
-  form.addEventListener('submit', event => { event.preventDefault(); if (selected.size) finish([...selected]); });
-  form.querySelector('[data-skip]').addEventListener('click', () => finish([]));
+  form.querySelector('[data-back]').addEventListener('click', () => show(1));
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!submit.disabled) save(false);
+  });
+  skip.addEventListener('click', () => save(true));
 }
 
 // Профиль: где учусь
 async function openEducation() {
-  const user = await api.getMe();
+  const [user, institutes] = await Promise.all([api.getMe(), listDemoInstitutes()]);
   const dialog = openSheet(`
     <form class="sheet-body form" method="dialog" novalidate>
       <div class="sheet-head"><strong>Где учусь</strong><button class="icon" type="button" data-close aria-label="Закрыть">${icons.close(20)}</button></div>
-      ${educationFields(user)}
+      ${educationFields(user, institutes)}
+      <p class="hint" role="alert" hidden></p>
       <button class="btn orange" type="submit">Сохранить</button>
     </form>`);
   const form = dialog.querySelector('form');
-  bindEducation(form);
+  bindEducation(form, institutes);
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    await api.updateEducation({ fromMisis: !form.notMisis.checked, university: form.university.value });
-    dialog.close();
-    render();
+    const submit = form.querySelector('[type="submit"]');
+    if (submit.disabled) return;
+    if (form.checkGroup && !form.checkGroup()) { form.group.focus(); return; }
+    const notice = form.querySelector('[role="alert"]');
+    submit.disabled = true;
+    notice.hidden = true;
+    try {
+      const updated = await api.updateEducation(educationValue(form));
+      if (!api.isMock) ui.httpUser = updated;
+      dialog.close();
+      render();
+    } catch (error) {
+      notice.textContent = error.message;
+      notice.hidden = false;
+      submit.disabled = false;
+    }
   });
 }
 
@@ -1555,30 +1668,44 @@ async function openEducation() {
 async function render() {
   const token = ++ui.token;
   const [section = '', id] = location.hash.replace(/^#\/?/, '').split('/');
-  if (!api.isMock && !['catalog', 'my', 'profile', 'activity', 'club', 'course'].includes(section)) {
+  if ((!api.isMock && !HTTP_SCREENS.includes(section)) || (guest && section === '')) {
     location.replace(mainRoute);
     return;
   }
-  if (api.isMock && ui.onboarded === null) {
-    const user = await api.getMe();
-    if (token !== ui.token) return;
-    ui.onboarded = user.onboarded;
-  }
-  if (api.isMock && !ui.onboarded && section !== 'welcome' && !startParam()) {
-    location.replace('#/welcome');
-    return;
-  }
-  const tabRoutes = { '': 'home', catalog: 'catalog', my: 'my', profile: 'profile' };
-  if (!api.isMock && ['activity', 'club', 'course'].includes(section)) ui.tab = 'catalog';
-  const isTab = section in tabRoutes;
-  if (isTab) ui.tab = tabRoutes[section];
-  if (section === 'visit') ui.tab = 'my';
-  if (['stats', 'credits', 'mentors', 'mentor', 'mentor-request'].includes(section)) ui.tab = 'profile';
-  document.body.dataset.screen = section || 'home';
-  setBackButton(!isTab && section !== 'welcome', back);
-  window.scrollTo(0, 0);
-
   try {
+    if (!api.isMock && !guest) {
+      if (!ui.httpUser) {
+        page(loading(), { bare: true });
+        const user = await api.getMe();
+        if (token !== ui.token) return;
+        ui.httpUser = user;
+      }
+      if (!ui.httpUser.onboarded) {
+        // Оставляем целевой hash на месте, чтобы сохранить ссылку при перезагрузке.
+        const destination = section ? location.hash : '';
+        await renderWelcome(token, { user: ui.httpUser, destination });
+        return;
+      }
+    }
+    if (api.isMock && ui.onboarded === null) {
+      const user = await api.getMe();
+      if (token !== ui.token) return;
+      ui.onboarded = user.onboarded;
+    }
+    if (api.isMock && !ui.onboarded && section !== 'welcome' && !startParam()) {
+      location.replace('#/welcome');
+      return;
+    }
+    const tabRoutes = { '': 'home', catalog: 'catalog', my: 'my', profile: 'profile' };
+    if (!api.isMock && ['activity', 'club', 'course'].includes(section)) ui.tab = 'catalog';
+    const isTab = Object.hasOwn(tabRoutes, section);
+    if (isTab) ui.tab = tabRoutes[section];
+    if (section === 'visit') ui.tab = 'my';
+    if (['stats', 'credits', 'mentors', 'mentor', 'mentor-request'].includes(section)) ui.tab = 'profile';
+    document.body.dataset.screen = section || 'home';
+    setBackButton(!isTab && section !== 'welcome', back);
+    window.scrollTo(0, 0);
+
     if (section === '') await renderHome(token);
     else if (section === 'catalog') renderCatalog(id ?? '');
     else if (section === 'my') await renderMy(token);
@@ -1602,17 +1729,54 @@ async function render() {
   }
 }
 
+// Горизонтальные ряды (чипы, карусели) мышью: колесо над рядом чипов листает его вбок,
+// любой ряд можно тащить. Пальцем всё листается само.
+const H_TRACKS = '.chips:not(.wrap), .picks, .courses:not(.grid)';
+root.addEventListener('wheel', event => {
+  const track = event.target.closest('.chips:not(.wrap)');
+  if (!track || track.scrollWidth <= track.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+  const max = track.scrollWidth - track.clientWidth;
+  const next = Math.min(max, Math.max(0, track.scrollLeft + event.deltaY));
+  if (next === track.scrollLeft) return;
+  event.preventDefault();
+  track.scrollLeft = next;
+}, { passive: false });
+let drag = null;
+root.addEventListener('pointerdown', event => {
+  if (event.pointerType !== 'mouse' || event.button !== 0) return;
+  const track = event.target.closest(H_TRACKS);
+  if (track && track.scrollWidth > track.clientWidth) drag = { track, x: event.clientX, left: track.scrollLeft, moved: false };
+});
+window.addEventListener('pointermove', event => {
+  if (!drag) return;
+  const dx = event.clientX - drag.x;
+  if (!drag.moved && Math.abs(dx) < 6) return;
+  if (!drag.moved) { drag.moved = true; drag.track.classList.add('dragging'); }
+  drag.track.scrollLeft = drag.left - dx;
+});
+window.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const { track, moved } = drag;
+  drag = null;
+  track.classList.remove('dragging');
+  // Отпустили после перетаскивания — это не клик по карточке или чипу.
+  if (moved) track.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); }, { capture: true, once: true });
+});
+// Затухание у края ряда чипов, пока справа есть что листать.
+const markChipEdges = track => track.classList.toggle('more-right', track.scrollLeft + track.clientWidth < track.scrollWidth - 4);
+root.addEventListener('scroll', event => { if (event.target.matches?.('.chips:not(.wrap)')) markChipEdges(event.target); }, true);
+new MutationObserver(() => root.querySelectorAll('.chips:not(.wrap)').forEach(markChipEdges)).observe(root, { childList: true, subtree: true });
+
 root.addEventListener('click', event => {
   const link = event.target.closest('a[href^="#"]');
   if (link) {
     event.preventDefault();
-    if (link.dataset.action === 'show-in-calendar') ui.cal.anchor = link.dataset.day;
+    if (link.dataset.action === 'show-in-calendar') ui.cal.anchor = ui.cal.selected = link.dataset.day;
     const href = link.getAttribute('href');
     // Переход по вкладке начинает новую историю раздела.
     if (link.hasAttribute('data-tab')) {
       ui.depth = 0;
-      location.replace(href);
-      if (location.hash === href) render();
+      go(href, { replace: true });
     } else go(href);
     return;
   }
@@ -1624,23 +1788,47 @@ root.addEventListener('click', event => {
   else if (action === 'register') doRegister(control.dataset.id, control);
   else if (action === 'enroll') doEnroll(control);
   else if (action === 'plan' || action === 'unplan') togglePlan(control);
-  else if (action === 'catalog-scope') { ui.catalogScope = control.dataset.scope; updateCatalog(); }
+  else if (action === 'catalog-scope-menu') {
+    const dialog = openSheet(`
+      <div class="sheet-body">
+        <div class="sheet-head"><strong>Где проходит</strong><button class="icon" type="button" data-close aria-label="Закрыть">${icons.close(20)}</button></div>
+        <div class="options" role="radiogroup">${SCOPES.map(item => `<button class="option" type="button" role="radio" aria-checked="${ui.catalogScope === item.id}" data-scope="${item.id}"><span><strong>${item.label}</strong><small>${item.hint}</small></span>${ui.catalogScope === item.id ? icons.check(20) : ''}</button>`).join('')}</div>
+      </div>`);
+    dialog.addEventListener('click', event => {
+      const option = event.target.closest('[data-scope]');
+      if (!option) return;
+      ui.catalogScope = option.dataset.scope;
+      haptic('light');
+      dialog.close();
+      updateCatalog();
+    });
+  }
+  else if (action === 'car-scroll') {
+    const track = document.getElementById(control.dataset.target);
+    const card = track?.firstElementChild;
+    if (card) track.scrollBy({ left: Number(control.dataset.dir) * (card.getBoundingClientRect().width + 10), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
   else if (action === 'feedback') openFeedback({ type: control.dataset.type, subject: control.dataset.subject });
   else if (action === 'leave-course') {
-    if (confirm('Покинуть курс?')) removePersonalLink(control, () => api.leaveCourse(control.dataset.course), 'Вы покинули курс');
+    if (confirm('Покинуть курс? Уроки пропадут из расписания.')) removePersonalLink(control, () => api.leaveCourse(control.dataset.course), 'Вы покинули курс');
   } else if (action === 'mentor-direction') { ui.mentorDirection = control.dataset.direction; render(); }
   else if (action === 'cancel') {
-    if (confirm('Отменить запись?')) removePersonalLink(control, () => api.cancelRegistration(control.dataset.id), 'Запись отменена');
+    if (confirm('Отменить запись на занятие?')) removePersonalLink(control, () => api.cancelRegistration(control.dataset.id), 'Запись отменена');
   } else if (action === 'scan') startScan(control.dataset.id);
   else if (action === 'checkin') quickCheckin();
   else if (action === 'interests') openInterests().catch(error => toast(error.message));
-  else if (action === 'education' && api.isMock) openEducation();
+  else if (action === 'education') openEducation().catch(error => toast(error.message));
   else if (action === 'retry') render();
   else if (action === 'rec-menu') openRecMenu(control.dataset.id);
   else if (action === 'catalog-type') setCatalogType(control.dataset.type);
-  else if (action === 'cal-view') { ui.cal.view = control.dataset.view; updateCalendar(); }
+  else if (action === 'cal-view') {
+    ui.cal.view = control.dataset.view;
+    if (ui.cal.view === 'month' && monthStart(ui.cal.selected) !== monthStart(ui.cal.anchor)) ui.cal.selected = ui.cal.anchor;
+    updateCalendar();
+  }
   else if (action === 'cal-shift') shiftCalendar(Number(control.dataset.dir));
-  else if (action === 'cal-today') { ui.cal.anchor = todayKey(); updateCalendar(); }
+  else if (action === 'cal-today') { ui.cal.anchor = ui.cal.selected = todayKey(); updateCalendar(); }
+  else if (action === 'cal-day') { ui.cal.selected = control.dataset.day; if (monthStart(control.dataset.day) !== monthStart(ui.cal.anchor)) ui.cal.anchor = control.dataset.day; updateCalendar(); }
   else if (action === 'cal-public') { ui.cal.showPublic = !ui.cal.showPublic; updateCalendar(); }
   else if (action === 'retry-calendar') updateCalendar();
   else if (action === 'history-item') toast(control.dataset.title);
@@ -1659,9 +1847,8 @@ root.addEventListener('keydown', event => {
 });
 
 // Линия «сейчас» в расписании сдвигается раз в минуту.
-setInterval(() => { if (document.body.dataset.screen === 'my' && ui.cal.view !== 'list') updateCalendar(); }, 60_000);
+
 
 window.addEventListener('hashchange', render);
 initTelegram();
-applyStartParam();
-render();
+if (!applyStartParam()) render();

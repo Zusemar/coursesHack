@@ -1,4 +1,5 @@
 import { ApiError } from './mock-api.js';
+import { addDays } from '../format.js';
 
 async function request(path, { method = 'GET', body } = {}) {
   const headers = { Accept: 'application/json' };
@@ -29,6 +30,19 @@ const enrollmentPath = id => `${coursePath(id)}/enrollment`;
 export const getMe = () => request('/api/me');
 export const listInterestOptions = () => request('/api/interest-options');
 export const setInterests = interests => request('/api/me/interests', { method: 'PUT', body: { interests } });
+export const advanceOnboarding = () => request('/api/me/onboarding/step', { method: 'PUT', body: { step: 'interests' } });
+export const completeOnboarding = ({ interests, fromMisis, university }) => request('/api/me/onboarding', {
+  method: 'PUT', body: { interests, fromMisis, university },
+});
+export const updateEducation = ({ fromMisis, university }) => request('/api/me/education', {
+  method: 'PUT', body: { fromMisis, university },
+});
+
+export const getHome = () => request('/api/home');
+export const getRecommendations = ({ limit = 6 } = {}) => request(`/api/me/recommendations?${new URLSearchParams({ limit })}`);
+export const sendRecommendationFeedback = (id, action) => request(`/api/me/recommendations/${encodeURIComponent(id)}/feedback`, {
+  method: 'POST', body: { action },
+});
 
 export function getCatalog({ query = '', category = '', scope = '' } = {}) {
   const params = new URLSearchParams({ q: query, category, scope });
@@ -45,6 +59,25 @@ export const enroll = id => request(enrollmentPath(id), { method: 'POST' });
 export const leaveCourse = id => request(enrollmentPath(id), { method: 'DELETE' });
 export const listMyCourses = () => request('/api/me/courses');
 export const getCalendar = ({ from, to }) => request(`/api/me/calendar?${new URLSearchParams({ from, to })}`);
+
+export async function getCalendarWindow({ from, to }) {
+  const requests = [];
+  for (let start = from; start <= to; start = addDays(start, 31)) {
+    const end = addDays(start, 30);
+    requests.push(getCalendar({ from: start, to: end < to ? end : to }));
+  }
+  const [first, ...rest] = await Promise.all(requests);
+  if (!rest.length) return first;
+
+  // Сессия может пересекать границу двух запросов. Порядок окон совпадает с порядком дат.
+  const unique = items => Array.from(new Map(items.map(item => [item.id, item])).values());
+  const windows = [first, ...rest];
+  return {
+    items: unique(windows.flatMap(window => window.items)),
+    deadlines: unique(windows.flatMap(window => window.deadlines)),
+    next: first.next,
+  };
+}
 
 export async function addToPlans(id) {
   const { activityId } = await request(savedPath(id), { method: 'PUT' });
