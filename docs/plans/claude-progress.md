@@ -73,6 +73,15 @@
 - Advisory-lock импорта: NUL в ключе давал ошибку кодировки. Исправлено.
 - Родовые формы в текстах («ты записан», «ты выбирал») заменены нейтральными.
 
+## Рекомендации по интересам
+
+- Миграция `00011_interest_tags`: словарь «интерес → теги» с весами для всех 13 интересов. Соседние темы весят меньше 1.
+- `recommend` в `service/recommendations.go`: интерес ×3 по лучшему тегу словаря, второй и следующие интересы — половина; история записей, курсов и планов с полураспадом 60 дней (до 2 баллов, без самой карточки); популярность до 0.5 и причина «Популярно» от пяти записей; штраф 1.5 за скрытую тему; не больше двух карточек темы впереди; при полной подборке последнее место — «Новое направление для вас»; без совпадений подборку дополняют ближайшие карточки вместо пустого ответа.
+- Репозиторий читает словарь, историю, темы скрытых и число записей в том же снимке, что и каталог.
+- Мок фронта считает так же (`mockData.interestTags`), иконка причины `explore`.
+- Изменилось ожидаемое поведение: при интересах без совпадений подборка больше не пустая. Обновлены `specs/recommendations.md`, `docs/API.md`, `docs/DATABASE.md`, `frontend/README.md`, тест `TestPostgresHome`.
+- Уведомления о новых событиях по-прежнему сравнивают интересы по точной подписи. Перевести их на словарь — следующий шаг.
+
 ## Оставшиеся задачи и решения команды
 
 - Race-прогон: `go test -race -count=1 ./...` в Linux или Docker. Здесь нет cgo и gcc.
@@ -90,7 +99,8 @@
 - `747a2f1` feat: add personal Wrapped stats API and screen
 - `8b51559` feat: add Telegram notifications for schedule, deadlines and new events
 - `7eae672` feat: import external events from iCalendar and JSON files
-- (этот коммит) chore: prepare HTTPS deployment with Caddy and document it
+- `1f40911` chore: prepare HTTPS deployment with Caddy and document it
+- (этот коммит) feat: rank recommendations with an interest dictionary and history
 
 ## Команды
 

@@ -38,7 +38,7 @@ func (s *StudentFeed) Home(ctx context.Context, viewerID int64) (Home, error) {
 	records := prepareFeedActivities(data.Activities, now)
 	home := buildHome(records, now)
 	home.HasPreferences = len(data.Interests) > 0
-	home.Recommendations = recommend(records, data.Interests, data.Hidden, now, HomeRecommendationLimit)
+	home.Recommendations = recommend(records, data, now, HomeRecommendationLimit)
 	return home, nil
 }
 

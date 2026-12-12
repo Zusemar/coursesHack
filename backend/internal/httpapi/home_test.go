@@ -115,20 +115,21 @@ func TestPostgresHome(t *testing.T) {
 	t.Run("interest and skill matches, ranking and feedback", func(t *testing.T) {
 		setInterests(`["Go","Backend"]`)
 		got := home(alice)
-		requireRecommendations(got.Recommendations, "go-meetup", "go-deadline", "lesson", "later")
-		if !got.HasPreferences || got.Recommendations[0].Score != 6.6 ||
+		// The dictionary relates Go and Backend, so a Go-only deadline outranks the meetup.
+		requireRecommendations(got.Recommendations, "go-deadline", "go-meetup", "lesson", "later", "design")
+		if !got.HasPreferences || got.Recommendations[0].Score != 5.4 ||
 			got.Recommendations[0].Reasons[0].Type != "interest" {
 			t.Fatalf("ranking: %+v", got.Recommendations)
 		}
 		var limited []recommendationResponse
 		call("GET", recommendationsPath+"?limit=1", "", alice, 200, &limited)
-		requireRecommendations(limited, "go-meetup")
+		requireRecommendations(limited, "go-deadline")
 
 		feedback := recommendationsPath + "/go-meetup/feedback"
 		for range 2 {
 			call("POST", feedback, `{"action":"not_interested"}`, alice, 200, nil)
 		}
-		requireRecommendations(home(alice).Recommendations, "go-deadline", "lesson", "later")
+		requireRecommendations(home(alice).Recommendations, "go-deadline", "lesson", "later", "design")
 		if home(alice).NewEvents[0].ID != "go-meetup" {
 			t.Fatal("feedback changed the public feed")
 		}
@@ -136,16 +137,24 @@ func TestPostgresHome(t *testing.T) {
 		for range 2 {
 			call("POST", feedback, `{"action":"undo"}`, alice, 200, nil)
 		}
-		requireRecommendations(home(alice).Recommendations, "go-meetup", "go-deadline", "lesson", "later")
+		requireRecommendations(home(alice).Recommendations, "go-deadline", "go-meetup", "lesson", "later", "design")
 		call("POST", recommendationsPath+"/cancelled/feedback", `{"action":"not_interested"}`, alice, 404, nil)
 	})
 
 	t.Run("interest changes and no suitable activities", func(t *testing.T) {
 		setInterests(`["Дизайн"]`)
-		requireRecommendations(home(alice).Recommendations, "design")
+		requireRecommendations(home(alice).Recommendations, "design", "go-deadline", "go-meetup", "lesson", "later")
+		// The interest dictionary relates Figma to design cards.
+		setInterests(`["Figma"]`)
+		figma := home(alice).Recommendations
+		requireRecommendations(figma, "design", "go-deadline", "go-meetup", "lesson", "later")
+		if reason := figma[0].Reasons[0]; reason.Type != "interest" || reason.Text != "Близко к интересу «Figma»" {
+			t.Fatalf("dictionary match: %+v", figma[0].Reasons)
+		}
 		setInterests(`["ML"]`)
 		got := home(alice)
-		requireRecommendations(got.Recommendations)
+		// Without matches the selection falls back to the nearest cards.
+		requireRecommendations(got.Recommendations, "go-deadline", "go-meetup", "design", "lesson", "later")
 		if !got.HasPreferences || len(got.NewEvents) == 0 {
 			t.Fatalf("home with no matches: %+v", got)
 		}
@@ -166,7 +175,11 @@ func TestPostgresHome(t *testing.T) {
 		if got.Upcoming == nil || got.Upcoming.ID != "go-meetup" || !got.Upcoming.Viewer.Saved {
 			t.Fatalf("registered home: %+v", got.Upcoming)
 		}
-		requireRecommendations(got.Recommendations, "go-deadline", "design", "later")
+		// The Go meetup registration makes other Go cards relevant.
+		requireRecommendations(got.Recommendations, "go-deadline", "later", "design")
+		if got.Recommendations[0].Reasons[0].Type != "history" {
+			t.Fatalf("history reason: %+v", got.Recommendations[0].Reasons)
+		}
 		day := time.Now().Format(time.DateOnly)
 		var calendar calendarResponse
 		call("GET", calendarPath+"?from="+day+"&to="+day, "", alice, 200, &calendar)
@@ -192,7 +205,8 @@ func TestPostgresHome(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := home(alice)
-		requireRecommendations(got.Recommendations, "go-deadline", "design", "lesson", "later")
+		// The save of the withdrawn meetup still describes the student's taste.
+		requireRecommendations(got.Recommendations, "go-deadline", "lesson", "later", "design")
 		for _, event := range got.NewEvents {
 			if event.ID == "go-meetup" {
 				t.Fatal("withdrawn activity still appears in public events")

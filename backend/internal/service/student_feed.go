@@ -7,10 +7,38 @@ import (
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
 )
 
+// RecommendationData is everything the personal selection is built from.
 type RecommendationData struct {
 	Activities []ActivityRecord
-	Interests  []string
-	Hidden     []string
+	// Interests are the onboarding selections with their dictionary tags.
+	Interests []Interest
+	// History lists registrations, course enrollments and saves, newest first.
+	History []HistoryItem
+	// Hidden holds activities the user marked as not interesting, HiddenTopics their topics.
+	Hidden       []string
+	HiddenTopics []string
+	// Popularity counts current registrations per activity ID.
+	Popularity map[string]int
+}
+
+type Interest struct {
+	Label string
+	Tags  []InterestTag
+}
+
+type InterestTag struct {
+	Tag    string
+	Weight float64
+}
+
+// HistoryItem is a personal action. A registration is a plan, not proof of attendance.
+type HistoryItem struct {
+	Type  string // registration, enrollment or save
+	ID    string // activity ID, or course ID for an enrollment
+	At    time.Time
+	Title string
+	Topic *string
+	Tags  []string
 }
 
 type studentFeedRepository interface {
