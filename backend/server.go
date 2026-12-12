@@ -16,6 +16,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+var moscow = mustLoadLocation("Europe/Moscow")
+
+func mustLoadLocation(name string) *time.Location {
+	location, err := time.LoadLocation(name)
+	if err != nil {
+		panic(err)
+	}
+	return location
+}
+
 func newHTTPServer(cfg config.Config, pool *pgxpool.Pool) *http.Server {
 	verifier := service.NewAuthenticator(auth.NewTelegramVerifier(cfg.TelegramBotToken), auth.NewDevVerifier(cfg.DevAuthToken))
 	profiles := service.NewProfile(postgres.NewProfileRepository(pool))
@@ -23,9 +33,11 @@ func newHTTPServer(cfg config.Config, pool *pgxpool.Pool) *http.Server {
 	catalogRepository := postgres.NewCatalogRepository(pool)
 	catalogReads := service.NewCatalog(catalogRepository)
 	feed := service.NewStudentFeed(catalogRepository)
+	wrapped := service.NewWrapped(catalogRepository, moscow)
 	return &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(pool.Ping, catalogReads, feed, profiles, participation, verifier),
+		Addr: cfg.HTTPAddr,
+		Handler: httpapi.NewRouter(pool.Ping, catalogReads, feed, profiles, participation, verifier,
+			httpapi.WithStats(wrapped)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

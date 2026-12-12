@@ -861,7 +861,9 @@ function goalBar(goal) {
     </div>`;
 }
 
-function heatmap({ from, weeks, days }) {
+const VISIT_WORDS = ['посещение', 'посещения', 'посещений'];
+
+function heatmap({ from, weeks, days }, { caption = `Посещения по дням, последние ${weeks} недель`, words = VISIT_WORDS, none = 'нет посещений' } = {}) {
   const today = todayKey();
   const level = n => (n >= 3 ? 3 : n);
   const cols = [];
@@ -876,14 +878,14 @@ function heatmap({ from, weeks, days }) {
       const key = addDays(start, d);
       const n = days[key] ?? 0;
       const future = key > today;
-      const label = `${longDate(keyToIso(key))}: ${n ? countLabel(n, 'посещение', 'посещения', 'посещений') : 'нет посещений'}`;
+      const label = `${longDate(keyToIso(key))}: ${n ? countLabel(n, ...words) : none}`;
       cells.push(future ? '<i class="cell future"></i>' : `<i class="cell l${level(n)}" role="button" tabindex="0" data-action="heat-cell" data-title="${esc(label)}" title="${esc(label)}"></i>`);
     }
     cols.push(`<span class="heat-col">${cells.join('')}</span>`);
   }
   return `
     <figure class="heat">
-      <figcaption>Посещения по дням, последние ${weeks} недель</figcaption>
+      <figcaption>${esc(caption)}</figcaption>
       <div class="heat-months" style="--weeks:${weeks}">${months.join('')}</div>
       <div class="heat-grid" style="--weeks:${weeks}">${cols.join('')}</div>
       <div class="heat-legend"><span>Меньше</span><i class="cell l0"></i><i class="cell l1"></i><i class="cell l2"></i><i class="cell l3"></i><span>Больше</span></div>
@@ -904,7 +906,7 @@ function bars(list, { labelKey, valueKey = 'count' }) {
 async function renderProfile(token) {
   const [user, courses, stats, credits, requests] = await Promise.all([
     api.getMe(), api.listMyCourses(),
-    api.isMock ? api.getStats({ period: 'semester' }) : null,
+    api.getStats({ period: 'semester' }).catch(() => null),
     api.isMock ? api.listCreditApplications() : [],
     api.isMock ? api.listMentorRequests() : [],
   ]);
@@ -920,7 +922,15 @@ async function renderProfile(token) {
       <span><strong>${esc(`${user.firstName} ${user.lastName}`.trim())}</strong><small>${esc(user.role)}</small></span>
     </div>
 
-    ${stats ? `<a class="summary" href="#/stats">
+    ${stats && !api.isMock ? `<a class="summary" href="#/stats">
+      <span class="summary-head"><strong>Моя активность за семестр</strong>${icons.arrowRight(18)}</span>
+      <span class="summary-nums">
+        <span><b>${stats.registrations}</b><small>${plural(stats.registrations, 'запись', 'записи', 'записей')}</small></span>
+        <span><b>${stats.courses}</b><small>${plural(stats.courses, 'курс', 'курса', 'курсов')}</small></span>
+        <span><b>${stats.saves}</b><small>в планах</small></span>
+      </span>
+    </a>` : ''}
+    ${stats && api.isMock ? `<a class="summary" href="#/stats">
       <span class="summary-head"><strong>Моя активность</strong>${stats.isDemo ? '<span class="demo-tag">демо</span>' : ''}${icons.arrowRight(18)}</span>
       <span class="summary-nums">
         <span><b>${stats.visits}</b><small>${plural(stats.visits, 'посещение', 'посещения', 'посещений')}</small></span>
@@ -952,11 +962,46 @@ function attendanceRow(item) {
   return `<div class="row static"><span class="thumb history">${icons.check(22)}</span><span class="row-body"><strong>${esc(item.title)}</strong><small>${meta}</small></span></div>`;
 }
 
+const STATS_PERIODS = [['month', 'Месяц'], ['semester', 'Семестр'], ['all', 'Всё время']];
+
+const periodChips = period => `
+    <div class="chips" role="group" aria-label="Период">
+      ${STATS_PERIODS.map(([id, label]) => `<button class="chip ${period === id ? 'on' : ''}" type="button" data-action="stats-period" data-period="${id}" aria-pressed="${period === id}">${label}</button>`).join('')}
+    </div>`;
+
+// Сервер знает только записи, курсы и планы. Посещения без чекина не показываем.
+async function renderServerStats(token) {
+  const period = ui.statsPeriod;
+  const stats = await api.getStats({ period });
+  if (token !== ui.token) return;
+  const total = stats.registrations + stats.courses + stats.saves;
+  page(`
+    ${innerBar('Профиль')}
+    <div class="section-head"><h1 class="title tight">Моя активность</h1>${stats.demoContent ? '<span class="demo-tag">есть демо-карточки</span>' : ''}</div>
+    ${periodChips(period)}
+    <div class="stats">
+      <div class="stat"><b>${stats.registrations}</b><small>${plural(stats.registrations, 'запись', 'записи', 'записей')} на события</small></div>
+      <div class="stat"><b>${stats.courses}</b><small>${plural(stats.courses, 'курс', 'курса', 'курсов')} ITAM Education</small></div>
+      <div class="stat"><b>${stats.saves}</b><small>${plural(stats.saves, 'карточка', 'карточки', 'карточек')} в планах</small></div>
+      <div class="stat"><b>${stats.activeDays}</b><small>${plural(stats.activeDays, 'день', 'дня', 'дней')} с действиями</small></div>
+    </div>
+    ${stats.topTopic ? `<p class="lead">Чаще всего ты выбирал тему «${esc(stats.topTopic)}».</p>` : ''}
+    ${heatmap(stats.heatmap, { caption: `Записи и планы по дням, последние ${stats.heatmap.weeks} недель`, words: ['действие', 'действия', 'действий'], none: 'нет действий' })}
+    ${total ? '' : `<p class="muted">${period === 'all' ? 'Пока здесь пусто.' : 'За этот период действий нет.'} Запишись на событие или добавь карточку в планы, и она появится в статистике.</p>
+      <a class="btn ghost" href="#/catalog" data-tab>Открыть каталог ${icons.arrowRight(20)}</a>`}
+    ${stats.byTopic.length ? `<h2>По темам</h2>${bars(stats.byTopic, { labelKey: 'topic' })}` : ''}
+    ${stats.byKind.length ? `<h2>По форматам</h2>${bars(stats.byKind, { labelKey: 'title' })}` : ''}
+    ${stats.interests.length ? `<h2>Мои интересы</h2><div class="chips wrap">${stats.interests.map(item => `<span class="chip lavender">${esc(item)}</span>`).join('')}</div>` : ''}
+    <p class="hint">Запись и план не означают посещение. Посещения появятся здесь, когда заработает отметка на занятии.</p>
+  `, { inner: true });
+}
+
 async function renderStats(token) {
+  if (!api.isMock) return renderServerStats(token);
   const period = ui.statsPeriod;
   const [stats, attendances] = await Promise.all([api.getStats({ period }), api.listAttendances()]);
   if (token !== ui.token) return;
-  const periods = [['month', 'Месяц'], ['semester', 'Семестр'], ['all', 'Всё время']];
+  const periods = STATS_PERIODS;
   const visible = attendances.filter(item => dayKey(item.startsAt) >= stats.from);
   const byMonth = visible.reduce((acc, item) => {
     const key = month(item.startsAt);

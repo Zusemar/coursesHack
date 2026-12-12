@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   addToPlans, advanceOnboarding, completeOnboarding, getCalendar, getCalendarWindow, getCatalog, getHome, listInstitutes,
-  getRecommendations, removeFromPlans, sendRecommendationFeedback, skipOnboarding, updateEducation,
+  getRecommendations, getStats, removeFromPlans, sendRecommendationFeedback, skipOnboarding, updateEducation,
 } from './http-api.js';
 import { lastEventDay } from '../format.js';
 
@@ -140,4 +140,12 @@ test('ошибка онбординга допускает повтор с те�
   await assert.rejects(completeOnboarding(input), { code: 'UNAVAILABLE' });
   assert.deepEqual(await completeOnboarding(input), { onboarded: true, interests: ['Go'] });
   assert.equal(fetch.mock.calls[0].arguments[1].body, fetch.mock.calls[1].arguments[1].body);
+});
+
+test('статистика запрашивает период и возвращает ответ API без изменений', async t => {
+  const payload = { period: 'month', registrations: 1, courses: 0, saves: 2, byTopic: [], byKind: [], isDemo: false };
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(payload));
+  assert.deepEqual(await getStats({ period: 'month' }), payload);
+  assert.deepEqual(await getStats(), payload);
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), ['/api/me/stats?period=month', '/api/me/stats?period=semester']);
 });
