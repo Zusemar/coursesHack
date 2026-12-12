@@ -57,28 +57,22 @@ curl -fsS https://itam.example.ru/health     # {"status":"ok"}
 
 ## 6. Автообновление из main
 
-Команда тестирует изменения в `first_back`. Для выпуска откройте PR из `first_back` в `main` и нажмите Merge. VPS раз в минуту проверяет `main` и ставит последнюю версию. Если за минуту пришло несколько коммитов, они попадут в один выпуск.
+[GitHub Actions → ITAM release](https://github.com/Zusemar/coursesHack/actions/workflows/release.yml) проверяет PR в `main`. После слияния или прямого push в `main` запускаются тесты и деплой по SSH. Пуш в `first_back` остаётся в тестовой ветке. Устаревший запуск пропускает выпуск, если в `main` уже другой коммит.
 
-На VPS используйте отдельный клон ветки `main` в `/opt/coursesHack`. Пользователю деплоя нужны доступ к Docker и чтение репозитория без запроса пароля (например, через read-only deploy key). После первого запуска по разделу 3 выполните от этого пользователя:
+### Однократная настройка
 
-```sh
-cd /opt/coursesHack
-flock -n .git/itam.lock bash deploy/update-main.sh
-crontab -e
-```
+1. На VPS подготовьте отдельный клон `main` в `/opt/coursesHack` и выполните разделы 1–3. Пользователю деплоя нужны Docker, `flock`, права записи в клон и чтение GitHub без пароля через отдельный read-only deploy key. Если включали старый cron обновления, уберите его из расписания.
+2. Создайте отдельный SSH-ключ для подключения Actions к VPS. Добавьте публичную часть в `authorized_keys` пользователя деплоя.
+3. Откройте [Settings → Secrets and variables → Actions](https://github.com/Zusemar/coursesHack/settings/secrets/actions). В Secrets добавьте `VPS_SSH_KEY` (приватная часть ключа Actions) и `VPS_KNOWN_HOSTS` (проверенная по консоли VPS строка known_hosts для адреса и порта сервера). Токен бота и пароль PostgreSQL храните в серверном `.env`.
+4. В Variables укажите `VPS_USER`, при необходимости `VPS_PORT` (по умолчанию 22) и последним `VPS_HOST` (IP или имя хоста). Пока `VPS_HOST` пуст, запускаются только проверки.
+5. Для первого выпуска или повтора откройте Actions → ITAM release → Run workflow → main. Проверьте результат задания deploy и публичный `/health`.
 
-Добавьте одну строку в расписание работающего cron:
-
-```cron
-* * * * * cd /opt/coursesHack && flock -n .git/itam.lock bash deploy/update-main.sh >> .git/itam-update.log 2>&1
-```
-
-Последний успешный коммит записан в `.git/itam-deployed`, журнал доступен через `tail .git/itam-update.log`. Перед обновлением создаётся один локальный дамп PostgreSQL `.git/itam-deployed.dump`. После ошибки cron повторит попытку. При сбое миграции перед повтором проверьте состояние базы. Для паузы закомментируйте строку cron. Обновление выполняется на месте, возможен краткий перерыв в работе.
+Перед обновлением сохраняется последний локальный дамп PostgreSQL `.git/itam-deployed.dump`. Повтор той же версии сохраняет исходный дамп. Последний успешный коммит записан в `.git/itam-deployed`. При сбое миграции проверьте состояние базы перед повтором. Возможен краткий перерыв в работе.
 
 ## 7. Эксплуатация
 
 - Бэкап: `docker compose exec db pg_dump -U itam itam > backup.sql`. Том `postgres-data` не удаляйте: `docker compose down -v` стирает базу.
-- Ручной запуск обновления: `flock -n .git/itam.lock bash deploy/update-main.sh`.
+- Повтор выпуска доступен в GitHub Actions через Run workflow.
 - Импорт внешних событий из разрешённого источника: файл положите в контейнер или смонтируйте его, затем `docker compose run --rm -v "$PWD/events.ics:/events.ics:ro" api import-events -source "Источник" /events.ics`. Повторите с `-publish` после проверки.
 
 ## Безопасность

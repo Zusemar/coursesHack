@@ -1,0 +1,87 @@
+name: ITAM release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Frontend
+        working-directory: frontend
+        run: node --test
+      - name: Backend and PostgreSQL
+        working-directory: backend
+        env:
+          DB: postgres://postgres:ci@127.0.0.1:5432/postgres?sslmode=disable
+        run: |
+          export CATALOG_TEST_DATABASE_URL="$DB" PROFILE_TEST_DATABASE_URL="$DB"
+          export REGISTRATION_TEST_DATABASE_URL="$DB" CALENDAR_TEST_DATABASE_URL="$DB"
+          export HOME_TEST_DATABASE_URL="$DB"
+          go vet ./...
+          go test -count=1 -race ./...
+      - name: Check deployment configuration
+        run: |
+          bash -n deploy/update-main.sh
+          docker compose --env-file .env.example --profile web config --quiet
+      - name: Report missing VPS
+        if: github.ref == 'refs/heads/main' && vars.VPS_HOST == ''
+        run: echo "::warning::Deployment skipped. Configure VPS_HOST and SSH access per docs/DEPLOY.md."
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.VPS_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: itam-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy tested main commit over SSH
+        env:
+          VPS_HOST: ${{ vars.VPS_HOST }}
+          VPS_USER: ${{ vars.VPS_USER }}
+          VPS_PORT: ${{ vars.VPS_PORT || '22' }}
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${VPS_USER:?Set VPS_USER}" "${SSH_KEY:?Set VPS_SSH_KEY}" "${KNOWN_HOSTS:?Set VPS_KNOWN_HOSTS}"
+          umask 077
+          key="$RUNNER_TEMP/itam_key"
+          hosts="$RUNNER_TEMP/itam_hosts"
+          trap 'rm -f "$key" "$hosts"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$hosts"
+          ssh -i "$key" -p "$VPS_PORT" -o BatchMode=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" \
+            "$VPS_USER@$VPS_HOST" \
+            "cd /opt/coursesHack && flock -w 60 .git/itam.lock bash deploy/update-main.sh $GITHUB_SHA"

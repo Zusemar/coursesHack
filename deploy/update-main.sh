@@ -11,6 +11,10 @@ fi
 
 git fetch --quiet origin refs/heads/main:refs/remotes/origin/main
 target=$(git rev-parse origin/main)
+if [[ -n ${1:-} && $1 != "$target" ]]; then
+    echo "Skipping superseded commit $1, main is now $target"
+    exit 0
+fi
 state=$(git rev-parse --git-path itam-deployed)
 if [[ -f $state && $(cat "$state") == "$target" && $(git rev-parse HEAD) == "$target" ]]; then
     exit 0
@@ -19,7 +23,7 @@ git merge-base --is-ancestor HEAD "$target"
 
 echo "Deploying $target"
 compose=(docker compose --profile web)
-# The initial deployment is performed manually before enabling the timer.
+"${compose[@]}" up -d --wait db
 if [[ ! -s $state.dump || ! -f $state.pending || $(cat "$state.pending") != "$target" ]]; then
     "${compose[@]}" exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$state.dump.tmp"
     test -s "$state.dump.tmp"
