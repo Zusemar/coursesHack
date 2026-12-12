@@ -1,6 +1,6 @@
 import * as api from './api/index.js';
 import {
-  esc, time, longDate, shortDate, timeRange, dayLabel, weekdayShort, weekdayLong, month,
+  esc, time, longDate, shortDate, calendarDate, internshipTerm, timeRange, dayLabel, weekdayShort, weekdayLong, month,
   dayKey, lastEventDay, todayKey, keyToIso, addDays, weekStart, dayNumber, rangeLabel, countLabel, plural,
 } from './format.js';
 import { icons } from './icons.js';
@@ -160,7 +160,8 @@ function itemMeta(item, { withTime = true, tile = false, extMark = true } = {}) 
   const external = item.external && extMark ? ` <span class="ext">${icons.arrowUpRight(12)}</span>` : '';
   const s = item.session;
   let parts;
-  if (item.kind === 'internship') parts = [`Заявки до ${shortDate(item.deadline)}`, item.format];
+  if (item.kind === 'internship') parts = [internshipTerm(item), item.organizer, item.format];
+  else if (!s) parts = [item.deadline && `Заявки до ${shortDate(item.deadline)}`, item.organizer];
   else if (item.kind === 'hackathon') parts = [!tile && dateSpan(s), tile && item.format, item.deadline && new Date(item.deadline) > new Date() ? `заявки до ${shortDate(item.deadline)}` : item.format];
   else parts = [!tile && shortDate(s.startsAt), withTime && time(s.startsAt), item.external ? 'У организатора' : (item.organizer === 'ITAM' && s.room ? place(s, { short: true }) : item.organizer)];
   return join(parts) + external;
@@ -451,7 +452,7 @@ async function updateCatalog() {
       : list.map(item => row({ href: `#/activity/${item.id}`, item, title: item.title }));
     const promo = s.id === 'hackathon' ? teamFinderPromo(teamFinder) : '';
     const winsBlock = s.id === 'hackathon' && !all ? winsCard(wins, fromMisis) : '';
-    const note = s.id === 'internship' && !all ? '<p class="hint small">Стажировки не попадают в расписание: ориентируйся на дедлайн заявки.</p>' : '';
+    const note = s.id === 'internship' && !all ? '<p class="hint small">Стажировки не попадают в расписание. Уточняй сроки на странице программы.</p>' : '';
     return `${head(s)}${!all ? promo : ''}${note}<div class="rows">${rows.join('')}</div>${all ? promo : ''}${winsBlock}`;
   });
 
@@ -459,7 +460,7 @@ async function updateCatalog() {
     parts.push('<p class="empty">По запросу хакатонов нет.</p>', teamFinderPromo(teamFinder));
   }
   const scopeNote = ui.catalogScope === 'external' && !ui.catalogType
-    ? '<p class="hint small">Регистрация на внешние события — у организатора. Добавьте событие в планы, чтобы оно появилось в расписании.</p>' : '';
+    ? '<p class="hint small">Регистрация на внешние события — у организатора. Стажировки можно сохранить в планы, но в расписание они не попадут.</p>' : '';
   target.innerHTML = parts.length ? scopeNote + parts.join('') : '<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все».</p>';
 }
 
@@ -490,7 +491,7 @@ async function renderActivity(id, token) {
 
   let action;
   if (activity.external) {
-    const label = activity.kind === 'internship' ? 'Откликнуться у работодателя' : 'Перейти к организатору';
+    const label = activity.kind === 'internship' ? 'Открыть программу' : 'Перейти к организатору';
     action = activity.externalUrl
       ? `<button class="btn orange" type="button" data-action="open-url" data-url="${esc(activity.externalUrl)}">${label} ${icons.arrowUpRight(20)}</button>`
       : `<button class="btn ghost" type="button" disabled>Ссылка организатора появится позже</button><p class="hint">${activity.kind === 'internship' ? 'Отклик проходит на странице работодателя.' : 'Регистрация на внешние события проходит у организатора.'}</p>`;
@@ -542,13 +543,17 @@ async function renderActivity(id, token) {
   }
   if (activity.guestPass) facts.push(`<li>${icons.user(22)}<span><small>Проход в корпус</small>Нужен гостевой пропуск</span></li>`);
   if (activity.deadline) facts.push(`<li>${icons.flag(22)}<span><small>Заявки до</small>${longDate(activity.deadline)}, ${time(activity.deadline)}${deadlinePassed ? '<em>Приём закрыт</em>' : ''}</span></li>`);
+  else if (activity.deadlineOn) facts.push(`<li>${icons.flag(22)}<span><small>Заявки до</small>${calendarDate(activity.deadlineOn)}</span></li>`);
+  else if (activity.kind === 'internship') facts.push(`<li>${icons.flag(22)}<span><small>Приём заявок</small>Срок подачи не указан</span></li>`);
   if (activity.teamSize) facts.push(`<li>${icons.users(22)}<span><small>Команда</small>${esc(activity.teamSize)}</span></li>`);
   if (activity.format && activity.kind !== 'hackathon') facts.push(`<li>${icons.briefcase(22)}<span><small>Формат</small>${esc(activity.format)}</span></li>`);
-  if (activity.startLabel) facts.push(`<li>${icons.clock(22)}<span><small>Старт</small>${esc(activity.startLabel)}</span></li>`);
+  if (activity.startsOn) facts.push(`<li>${icons.clock(22)}<span><small>Старт</small>${calendarDate(activity.startsOn)}</span></li>`);
+  else if (activity.startLabel) facts.push(`<li>${icons.clock(22)}<span><small>Старт</small>${esc(activity.startLabel)}</span></li>`);
   if (api.isMock && !activity.external && activity.access) {
     facts.push(`<li>${icons.home(22)}<span><small>Кому доступно · демо</small>${esc(activity.access.label)}${activity.audience ? `<em class="plain">${esc(activity.audience)}</em>` : ''}</span></li>`);
   } else if (!activity.teamSize && activity.audience) facts.push(`<li>${icons.user(22)}<span><small>Для кого</small>${esc(activity.audience)}</span></li>`);
-  if (!activity.courseId) facts.push(`<li>${activity.origin.scope === 'external' ? icons.arrowUpRight(22) : icons.home(22)}<span><small>Организатор</small>${esc(activity.origin.name)}<em class="plain">${activity.origin.scope === 'external' ? 'Вне МИСИС: регистрация на сайте организатора' : 'В МИСИС'}</em></span></li>`);
+  const sourceOnly = activity.external && activity.sourceName === activity.organizer;
+  if (!activity.courseId) facts.push(`<li>${activity.origin.scope === 'external' ? icons.arrowUpRight(22) : icons.home(22)}<span><small>${sourceOnly ? 'Источник' : 'Организатор'}</small>${esc(activity.origin.name)}<em class="plain">${activity.origin.scope === 'external' ? 'Вне МИСИС · условия по ссылке' : 'В МИСИС'}</em></span></li>`);
 
   page(`
     ${innerBar()}

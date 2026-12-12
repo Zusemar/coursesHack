@@ -69,6 +69,8 @@ type Activity struct {
 	LessonNumber *int
 	Course       *CourseRef
 	Deadline     *time.Time
+	DeadlineOn   *string
+	StartsOn     *string
 	TeamSize     *string
 	Format       *string
 	StartLabel   *string

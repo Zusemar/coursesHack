@@ -63,3 +63,17 @@ func TestParseJSON(t *testing.T) {
 		t.Fatal("bad time must fail")
 	}
 }
+
+func TestLifecycleEnvelope(t *testing.T) {
+	for _, raw := range []string{
+		`{"events":[],"lifecycle":{"source":"a","observations":{"job":{}}}}`,
+		`{"events":[{"id":"job","kind":"internship"}],"lifecycle":{"source":"a","observations":{"job":{"reason":"closed"}}}}`,
+		`{"events":[{"id":"job","kind":"internship"}],"lifecycle":{"source":"a","observations":{}}}`,
+		`{"events":[]} trailing`,
+		`{"events":null}`, `{"lifecycle":{"source":"a","observations":{"job":{"reason":"closed"}}}}`,
+	} {
+		if _, err := ParseJSON(strings.NewReader(raw)); err == nil {
+			t.Fatal(raw)
+		}
+	}
+}
