@@ -1,0 +1,161 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/Zusemar/coursesHack/backend/internal/service"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var importLocation = func() *time.Location {
+	location, err := time.LoadLocation("Europe/Moscow")
+	if err != nil {
+		panic(err)
+	}
+	return location
+}()
+
+var importEyebrows = map[string]string{"hackathon": "Хакатон", "meetup": "Событие", "internship": "Стажировка"}
+
+type ExternalImportRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewExternalImportRepository(pool *pgxpool.Pool) *ExternalImportRepository {
+	return &ExternalImportRepository{pool: pool}
+}
+
+// SaveExternalEvent creates or updates the card of one imported event under the import row lock.
+func (r *ExternalImportRepository) SaveExternalEvent(ctx context.Context, e service.ExternalEvent, publish bool, now time.Time) (service.ImportOutcome, error) {
+	var outcome service.ImportOutcome
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		// Serializes concurrent imports of the same event before the row exists.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", e.Source+"\n"+e.ExternalID); err != nil {
+			return err
+		}
+		var activityID, hash string
+		err := tx.QueryRow(ctx, `
+			SELECT activity_id, content_hash FROM external_imports WHERE source = $1 AND external_id = $2
+		`, e.Source, e.ExternalID).Scan(&activityID, &hash)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			duplicate, err := hasDuplicate(ctx, tx, e)
+			if err != nil || duplicate {
+				outcome = service.ImportDuplicate
+				return err
+			}
+			outcome = service.ImportCreated
+			return createExternal(ctx, tx, e, publish, now)
+		case err != nil:
+			return err
+		case hash == e.Hash:
+			outcome = service.ImportUnchanged
+			if publish {
+				_, err := tx.Exec(ctx, "UPDATE activities SET published_at = $2 WHERE id = $1 AND published_at IS NULL", activityID, now)
+				return err
+			}
+			return nil
+		default:
+			outcome = service.ImportUpdated
+			e.ActivityID = activityID
+			return updateExternal(ctx, tx, e, publish, now)
+		}
+	})
+	if err != nil {
+		return "", catalogError("save external event", err)
+	}
+	return outcome, nil
+}
+
+// hasDuplicate finds another card with the same normalized title that starts on the same Moscow day,
+// for example the same hackathon published by two sources.
+func hasDuplicate(ctx context.Context, tx pgx.Tx, e service.ExternalEvent) (bool, error) {
+	if e.StartsAt == nil {
+		return false, nil
+	}
+	local := e.StartsAt.In(importLocation)
+	dayStart := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, importLocation)
+	rows, err := tx.Query(ctx, `
+		SELECT DISTINCT a.title FROM activities a JOIN activity_sessions s ON s.activity_id = a.id
+		WHERE s.starts_at >= $1 AND s.starts_at < $2
+	`, dayStart, dayStart.AddDate(0, 0, 1))
+	if err != nil {
+		return false, err
+	}
+	titles, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return false, err
+	}
+	key := service.DuplicateKey(e.Title, *e.StartsAt, importLocation)
+	for _, title := range titles {
+		if service.DuplicateKey(title, *e.StartsAt, importLocation) == key {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func createExternal(ctx context.Context, tx pgx.Tx, e service.ExternalEvent, publish bool, now time.Time) error {
+	var published *time.Time
+	if publish {
+		published = &now
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO activities (id, kind, title, description, eyebrow, series, poster_number, art, color,
+		                        organizer, topic, tags, external, external_url, source_name, deadline_at, published_at)
+		VALUES ($1, $2, $3, $4, $5, $6, '00', 'squares', 'lavender', $7, $8, $9, true, $10, $6, $11, $12)
+	`, e.ActivityID, e.Kind, e.Title, e.Description, importEyebrows[e.Kind], e.Source,
+		e.Organizer, e.Topic, e.Tags, e.URL, e.Deadline, published)
+	if err != nil {
+		return fmt.Errorf("insert activity: %w", err)
+	}
+	if err := saveExternalSession(ctx, tx, e); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO external_imports (source, external_id, activity_id, content_hash, imported_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $5)
+	`, e.Source, e.ExternalID, e.ActivityID, e.Hash, now)
+	return err
+}
+
+// updateExternal refreshes source fields. Publication is never withdrawn by an import.
+func updateExternal(ctx context.Context, tx pgx.Tx, e service.ExternalEvent, publish bool, now time.Time) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE activities SET kind = $2, title = $3, description = $4, eyebrow = $5, organizer = $6,
+		    topic = $7, tags = $8, external_url = $9, deadline_at = $10,
+		    published_at = CASE WHEN $11 AND published_at IS NULL THEN $12 ELSE published_at END
+		WHERE id = $1
+	`, e.ActivityID, e.Kind, e.Title, e.Description, importEyebrows[e.Kind], e.Organizer,
+		e.Topic, e.Tags, e.URL, e.Deadline, publish, now)
+	if err != nil {
+		return fmt.Errorf("update activity: %w", err)
+	}
+	if err := saveExternalSession(ctx, tx, e); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE external_imports SET content_hash = $3, updated_at = $4 WHERE source = $1 AND external_id = $2
+	`, e.Source, e.ExternalID, e.Hash, now)
+	return err
+}
+
+// One session per imported event. The location goes to building; the room is not invented.
+func saveExternalSession(ctx context.Context, tx pgx.Tx, e service.ExternalEvent) error {
+	id := e.ActivityID + "-1"
+	if e.StartsAt == nil {
+		_, err := tx.Exec(ctx, "DELETE FROM activity_sessions WHERE id = $1", id)
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO activity_sessions (id, activity_id, building, starts_at, ends_at)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (id) DO UPDATE
+		SET building = EXCLUDED.building, starts_at = EXCLUDED.starts_at, ends_at = EXCLUDED.ends_at
+	`, id, e.ActivityID, e.Location, e.StartsAt, e.EndsAt)
+	return err
+}

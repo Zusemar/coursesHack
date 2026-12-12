@@ -1,6 +1,6 @@
 # PostgreSQL для ITAM.Bot
 
-PostgreSQL 17 запускается через Docker Compose, Go-сервис подключается через pgxpool, версии миграций хранит goose. Схема описана по миграциям до `00009` включительно.
+PostgreSQL 17 запускается через Docker Compose, Go-сервис подключается через pgxpool, версии миграций хранит goose. Схема описана по миграциям до `00010` включительно.
 
 | Миграция | Что добавляет |
 |---|---|
@@ -13,6 +13,7 @@ PostgreSQL 17 запускается через Docker Compose, Go-сервис 
 | `00007` | Состояние первого входа, сведения о вузе, три темы и признак гостевого пропуска. |
 | `00008` | Справочник институтов и заявленные институт и группа в профиле. |
 | `00009` | Согласие на уведомления, снимки расписания для переносов и очередь сообщений бота. |
+| `00010` | Происхождение импортированных внешних карточек `external_imports`. |
 
 [Миграции](../backend/migrations) · [Контракт API](API.md) · [План к защите](plans/api-sync.md)
 
@@ -59,6 +60,10 @@ PostgreSQL 17 запускается через Docker Compose, Go-сервис 
 | `notification_deliveries` | `id bigint identity PK`; `user_id FK`; `kind` (`reminder`, `change`, `deadline`, `new_activity`); `dedupe_key text`; `activity_id FK NULL`; `body`, `button_url`; `status` (`pending`, `sent`, `failed`, `skipped`); `attempts`, `last_error`; `created_at`, `next_attempt_at`, `expires_at`, `sent_at`; `UNIQUE (user_id, dedupe_key)` | Очередь и история сообщений. Уникальный ключ делает планирование идемпотентным: повтор цикла не создаёт второго сообщения. Частичный индекс `(next_attempt_at, id) WHERE status = 'pending'` обслуживает выборку к отправке, `(user_id, created_at DESC, id DESC)` — историю в профиле. |
 
 Выборка к отправке берёт строки `FOR UPDATE SKIP LOCKED` и сразу сдвигает `next_attempt_at` на 5 минут (аренда), поэтому параллельные экземпляры не отправят одно сообщение дважды. Падение процесса между отправкой и записью результата может повторить одно сообщение после аренды. Постановка в очередь и обновление снимков выполняются одной транзакцией и пропускаются, если пользователь успел отключить уведомления.
+
+## Импорт внешних событий (`00010`)
+
+`external_imports`: `PK (source, external_id)`, `activity_id text UNIQUE FK → activities.id ON DELETE CASCADE`, `content_hash`, `imported_at`, `updated_at`. Ключ источника и ID события в нём — основа дедупликации: повторный импорт обновляет ту же карточку, а при неизменном хеше ничего не меняет. ID карточки — `ext-` и 12 hex-символов SHA-256 от источника и внешнего ID. Импорт пишет в существующие `activities` (`external = true`, `source_name`, `external_url`, `registration_enabled = false`) и одно занятие `<id>-1`. Место из источника попадает в `building`, аудитория не заполняется. Новые карточки остаются неопубликованными (`published_at IS NULL`) до запуска с `-publish`; импорт никогда не снимает публикацию.
 
 ## Курсы и уроки
 

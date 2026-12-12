@@ -121,6 +121,17 @@ go run . notify-once      # один цикл планирования и отп
 
 Бот может написать только тому, кто открыл его чат или разрешил сообщения. При включении клиент запрашивает `requestWriteAccess`. Если Telegram отвечает 403, согласие пользователя выключается. [Правила и контракт](docs/API.md#уведомления-в-telegram)
 
+### Импорт внешних событий
+
+Команда загружает события одного разрешённого источника из файла iCalendar или JSON. Новые карточки сохраняются неопубликованными. После проверки повторите запуск с `-publish`.
+
+```sh
+go run . import-events -source "Название источника" -kind hackathon events.ics
+go run . import-events -source "Название источника" -publish events.ics
+```
+
+JSON: `{"events":[{"id","title","url","kind","description","organizer","location","topic","tags","startsAt","endsAt","deadline"}]}`, время в RFC 3339. [Правила импорта](specs/external-import.md)
+
 ## Проверки
 
 ```sh

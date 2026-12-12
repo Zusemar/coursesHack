@@ -51,7 +51,14 @@
 - Внешний блокер: реальная отправка требует боевого `TELEGRAM_BOT_TOKEN` на сервере; проверено только с подменным Bot API. Нужна проверка на двух реальных аккаунтах после деплоя.
 - E2E: headless Chrome, локально подписанный initData (скрипт вне репозитория), 390 и 320 px — без горизонтальной прокрутки.
 
-### 4. Внешние мероприятия — не начато
+### 4. Внешние мероприятия — сделано (минимальный импорт)
+
+- CLI `import-events -source NAME [-format ics|json] [-kind meetup] [-publish] FILE`. Пакет `internal/importer` (разбор iCalendar и JSON), `service/external_import.go` (нормализация и правила), `postgres/external_import.go` (upsert под advisory-lock), миграция `00010_external_imports.sql`.
+- Дедупликация: `(source, external_id)` → та же карточка, хеш содержимого → `unchanged`/`updated`. Дубль из другого источника определяется по названию и московскому дню. Новые карточки по умолчанию не опубликованы.
+- Отклоняются события без ID, названия, HTTPS-ссылки, дат, а также прошедшие. Реальные источники не подключались и в базу не загружались. Фикстуры тестов используют example.org.
+- Найден и исправлен баг: NUL в ключе `pg_advisory_xact_lock` PostgreSQL не принимает.
+- Тесты: `TestParseICS`, `TestParseJSON`, `TestNormalizeExternalEvent`, `TestPostgresExternalImport` — PASS.
+- Решения команды: какие источники разрешены, кто проверяет и публикует, как часто запускать.
 
 ### 5. Подготовка к деплою — не начато
 
@@ -62,6 +69,7 @@
 ## Локальные коммиты
 
 - `747a2f1` feat: add personal Wrapped stats API and screen
+- `8b51559` feat: add Telegram notifications for schedule, deadlines and new events
 
 ## Команды
 

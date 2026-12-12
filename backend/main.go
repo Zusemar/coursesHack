@@ -3,15 +3,20 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/config"
+	"github.com/Zusemar/coursesHack/backend/internal/importer"
 	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/Zusemar/coursesHack/backend/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -27,14 +32,15 @@ func main() {
 	}
 }
 
-const usage = "usage: itam-api [migrate|seed-catalog|notify-preview|notify-once]"
+const usage = "usage: itam-api [migrate|seed-catalog|notify-preview|notify-once|import-events -source NAME FILE]"
 
 func run(ctx context.Context, args []string) error {
 	command := ""
-	if len(args) == 1 {
+	if len(args) >= 1 {
 		command = args[0]
 	}
 	switch {
+	case command == "import-events":
 	case len(args) > 1:
 		return errors.New(usage)
 	case command == "", command == "migrate", command == "seed-catalog", command == "notify-preview", command == "notify-once":
@@ -58,6 +64,8 @@ func run(ctx context.Context, args []string) error {
 		return postgres.SeedDemo(ctx, conn)
 	case "notify-preview", "notify-once":
 		return runNotifications(ctx, cfg, command == "notify-once")
+	case "import-events":
+		return runImport(ctx, cfg, args[1:])
 	}
 
 	startupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -115,5 +123,67 @@ func runNotifications(ctx context.Context, cfg config.Config, send bool) error {
 	}
 	sent, err := notifier.Deliver(ctx)
 	fmt.Printf("checked %d message(s), repeats ignored; sent %d\n", len(planned), sent)
+	return err
+}
+
+// runImport stores events of one allowed source as external cards. New cards stay unpublished
+// unless -publish is given, so a person can review them first.
+func runImport(ctx context.Context, cfg config.Config, args []string) error {
+	flags := flag.NewFlagSet("import-events", flag.ContinueOnError)
+	source := flags.String("source", "", "source name shown on the card, required")
+	format := flags.String("format", "", "ics or json; by default from the file extension")
+	kind := flags.String("kind", "meetup", "default kind: hackathon, meetup or internship")
+	publish := flags.Bool("publish", false, "publish new cards immediately")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 1 || *source == "" {
+		return errors.New("usage: itam-api import-events -source NAME [-format ics|json] [-kind meetup] [-publish] FILE")
+	}
+	path := flags.Arg(0)
+	if *format == "" {
+		*format = strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	var events []service.RawEvent
+	switch *format {
+	case "ics":
+		events, err = importer.ParseICS(file, moscow)
+	case "json":
+		events, err = importer.ParseJSON(file)
+	default:
+		return errors.New("format must be ics or json")
+	}
+	if err != nil {
+		return err
+	}
+
+	pool, err := pgxpool.NewWithConfig(ctx, cfg.Database)
+	if err != nil {
+		return fmt.Errorf("create PostgreSQL pool: %w", err)
+	}
+	defer pool.Close()
+	results, err := service.NewExternalImporter(postgres.NewExternalImportRepository(pool)).Import(ctx, events, service.ImportOptions{
+		Source: *source, DefaultKind: *kind, Publish: *publish, Now: time.Now(),
+	})
+	counts := map[service.ImportOutcome]int{}
+	for _, r := range results {
+		counts[r.Outcome]++
+		line := fmt.Sprintf("%-9s %-17s %s", r.Outcome, r.ActivityID, r.Title)
+		if r.Reason != "" {
+			line += " — " + r.Reason
+		}
+		fmt.Println(line)
+	}
+	fmt.Printf("created %d, updated %d, unchanged %d, duplicates %d, rejected %d\n",
+		counts[service.ImportCreated], counts[service.ImportUpdated], counts[service.ImportUnchanged],
+		counts[service.ImportDuplicate], counts[service.ImportRejected])
+	if !*publish && counts[service.ImportCreated] > 0 {
+		fmt.Println("new cards are unpublished; rerun with -publish after review")
+	}
 	return err
 }
