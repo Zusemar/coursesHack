@@ -55,10 +55,30 @@ curl -fsS https://itam.example.ru/health     # {"status":"ok"}
 - [ ] Профиль → «Уведомления» → включить. `docker compose run --rm api notify-preview` показывает запланированное. После записи на занятие в ближайшие 24 часа приходит напоминание.
 - [ ] `docker compose stop api` завершается без ошибок (graceful shutdown до 15 с).
 
-## 6. Эксплуатация
+## 6. Автообновление из main
+
+Команда тестирует изменения в `first_back`. Для выпуска откройте PR из `first_back` в `main` и нажмите Merge. VPS раз в минуту проверяет `main` и ставит последнюю версию. Если за минуту пришло несколько коммитов, они попадут в один выпуск.
+
+На VPS используйте отдельный клон ветки `main` в `/opt/coursesHack`. Пользователю деплоя нужны доступ к Docker и чтение репозитория без запроса пароля (например, через read-only deploy key). После первого запуска по разделу 3 выполните от этого пользователя:
+
+```sh
+cd /opt/coursesHack
+flock -n .git/itam.lock bash deploy/update-main.sh
+crontab -e
+```
+
+Добавьте одну строку в расписание работающего cron:
+
+```cron
+* * * * * cd /opt/coursesHack && flock -n .git/itam.lock bash deploy/update-main.sh >> .git/itam-update.log 2>&1
+```
+
+Последний успешный коммит записан в `.git/itam-deployed`, журнал доступен через `tail .git/itam-update.log`. Перед обновлением создаётся один локальный дамп PostgreSQL `.git/itam-deployed.dump`. После ошибки cron повторит попытку. При сбое миграции перед повтором проверьте состояние базы. Для паузы закомментируйте строку cron. Обновление выполняется на месте, возможен краткий перерыв в работе.
+
+## 7. Эксплуатация
 
 - Бэкап: `docker compose exec db pg_dump -U itam itam > backup.sql`. Том `postgres-data` не удаляйте: `docker compose down -v` стирает базу.
-- Обновление: `git pull && docker compose --profile web up -d --build --wait`.
+- Ручной запуск обновления: `flock -n .git/itam.lock bash deploy/update-main.sh`.
 - Импорт внешних событий из разрешённого источника: файл положите в контейнер или смонтируйте его, затем `docker compose run --rm -v "$PWD/events.ics:/events.ics:ro" api import-events -source "Источник" /events.ics`. Повторите с `-publish` после проверки.
 
 ## Безопасность
