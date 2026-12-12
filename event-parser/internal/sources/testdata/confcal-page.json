@@ -1,0 +1,70 @@
+{
+  "count": 1,
+  "total": 1,
+  "items": [
+    {
+      "id": 1730,
+      "title": "AIGenConf 2026",
+      "url": "https://aigenconf.ru/",
+      "start_date": "2026-12-13",
+      "end_date": "2026-12-13",
+      "starts_at": "2026-12-13T08:00:00+03:00",
+      "city": {
+        "slug": "moscow",
+        "title": "Москва"
+      },
+      "venue": "АНО ВО «Центральный университет» (ул. Гашека, 7)",
+      "lifecycle": "scheduled",
+      "format": "hybrid",
+      "all_day": false,
+      "tags": [
+        "ai",
+        "frontend",
+        "backend",
+        "mobile",
+        "qa",
+        "devops",
+        "ml",
+        "management",
+        "analytics",
+        "infrastructure",
+        "нетворкинг",
+        "автоматизация",
+        "искусственный интеллект",
+        "IT",
+        "агентная разработка",
+        "конференция",
+        "Менеджмент",
+        "Аналитика",
+        "Инфраструктура"
+      ],
+      "topics": [
+        {
+          "slug": "ai",
+          "title": "Нейросети и ML"
+        },
+        {
+          "slug": "backend",
+          "title": "Бэкенд"
+        },
+        {
+          "slug": "frontend",
+          "title": "Фронтенд"
+        },
+        {
+          "slug": "mobile",
+          "title": "Мобильная разработка"
+        },
+        {
+          "slug": "qa",
+          "title": "Тестирование"
+        },
+        {
+          "slug": "management",
+          "title": "Управление и тимлиды"
+        }
+      ],
+      "updated_at": "2026-12-12T07:11:33.285219+03:00"
+    }
+  ]
+}
