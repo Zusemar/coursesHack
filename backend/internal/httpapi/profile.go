@@ -7,25 +7,24 @@ import (
 	"io"
 	"log"
 	"mime"
-	"net"
 	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
-	"github.com/Zusemar/coursesHack/backend/internal/profile"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
-type profileStore interface {
-	Me(context.Context, auth.Identity) (profile.User, error)
+type profileService interface {
+	Me(context.Context, domain.ProfileIdentity) (service.ProfileView, error)
 	Options(context.Context) ([]string, error)
-	SetInterests(context.Context, auth.Identity, []string) ([]string, error)
-	StartOnboardingInterests(context.Context, auth.Identity) (profile.User, error)
-	CompleteOnboarding(context.Context, auth.Identity, []string, profile.Education) (profile.User, error)
-	SetEducation(context.Context, auth.Identity, profile.Education) (profile.User, error)
+	SetInterests(context.Context, domain.ProfileIdentity, []string) ([]string, error)
+	StartOnboardingInterests(context.Context, domain.ProfileIdentity) (service.ProfileView, error)
+	CompleteOnboarding(context.Context, domain.ProfileIdentity, []string, domain.Education) (service.ProfileView, error)
+	SetEducation(context.Context, domain.ProfileIdentity, domain.Education) (service.ProfileView, error)
 }
 
 type educationRequest struct {
@@ -33,24 +32,21 @@ type educationRequest struct {
 	University string `json:"university"`
 }
 
-func (body educationRequest) education(w http.ResponseWriter) (profile.Education, bool) {
+func (body educationRequest) education(w http.ResponseWriter) (domain.Education, bool) {
 	university := strings.TrimSpace(body.University)
 	if body.FromMisis == nil || strings.ContainsRune(university, 0) || utf8.RuneCountInString(university) > 120 {
 		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Укажите, учитесь ли вы в МИСИС, и название вуза до 120 символов")
-		return profile.Education{}, false
+		return domain.Education{}, false
 	}
-	if *body.FromMisis {
-		university = ""
-	}
-	return profile.Education{FromMisis: *body.FromMisis, University: university}, true
+	return domain.Education{FromMisis: *body.FromMisis, University: university}, true
 }
 
-func mountProfile(router chi.Router, verifier auth.Verifier, store profileStore) {
+func mountProfile(router chi.Router, verifier auth.Verifier, profiles profileService) {
 	router.With(authorize(verifier, false)).Get("/api/interest-options", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 
-		options, err := store.Options(ctx)
+		options, err := profiles.Options(ctx)
 		writeProfileResult(w, options, err)
 	})
 
@@ -59,8 +55,8 @@ func mountProfile(router chi.Router, verifier auth.Verifier, store profileStore)
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 
-		user, err := store.Me(ctx, auth.FromContext(ctx))
-		writeProfileResult(w, user, err)
+		user, err := profiles.Me(ctx, domain.ProfileIdentity(auth.FromContext(ctx)))
+		writeProfileResult(w, newProfileResponse(user), err)
 	})
 	protected.Put("/api/me/interests", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -73,7 +69,7 @@ func mountProfile(router chi.Router, verifier auth.Verifier, store profileStore)
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 
-		saved, err := store.SetInterests(ctx, auth.FromContext(ctx), body.Interests)
+		saved, err := profiles.SetInterests(ctx, domain.ProfileIdentity(auth.FromContext(ctx)), body.Interests)
 		writeProfileResult(w, saved, err)
 	})
 	protected.Put("/api/me/onboarding/step", func(w http.ResponseWriter, r *http.Request) {
@@ -90,8 +86,8 @@ func mountProfile(router chi.Router, verifier auth.Verifier, store profileStore)
 
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
-		user, err := store.StartOnboardingInterests(ctx, auth.FromContext(ctx))
-		writeProfileResult(w, user, err)
+		user, err := profiles.StartOnboardingInterests(ctx, domain.ProfileIdentity(auth.FromContext(ctx)))
+		writeProfileResult(w, newProfileResponse(user), err)
 	})
 	protected.Put("/api/me/onboarding", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -108,8 +104,8 @@ func mountProfile(router chi.Router, verifier auth.Verifier, store profileStore)
 
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
-		user, err := store.CompleteOnboarding(ctx, auth.FromContext(ctx), body.Interests, education)
-		writeProfileResult(w, user, err)
+		user, err := profiles.CompleteOnboarding(ctx, domain.ProfileIdentity(auth.FromContext(ctx)), body.Interests, education)
+		writeProfileResult(w, newProfileResponse(user), err)
 	})
 	protected.Put("/api/me/education", func(w http.ResponseWriter, r *http.Request) {
 		var body educationRequest
@@ -123,8 +119,8 @@ func mountProfile(router chi.Router, verifier auth.Verifier, store profileStore)
 
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
-		user, err := store.SetEducation(ctx, auth.FromContext(ctx), education)
-		writeProfileResult(w, user, err)
+		user, err := profiles.SetEducation(ctx, domain.ProfileIdentity(auth.FromContext(ctx)), education)
+		writeProfileResult(w, newProfileResponse(user), err)
 	})
 }
 
@@ -169,23 +165,13 @@ func writeProfileResult(w http.ResponseWriter, data any, err error) {
 	switch {
 	case err == nil:
 		writeAPIJSON(w, http.StatusOK, data)
-	case errors.Is(err, profile.ErrUnknownInterest):
+	case errors.Is(err, domain.ErrUnknownInterest):
 		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Выберите значения из справочника интересов")
-	case profileDatabaseUnavailable(err):
+	case errors.Is(err, service.ErrProfileUnavailable):
 		log.Print("profile: PostgreSQL unavailable")
 		writeAPIError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "Профиль временно недоступен")
 	default:
 		log.Printf("profile: database operation failed (%T)", err)
 		writeAPIError(w, http.StatusInternalServerError, "INTERNAL", "Не удалось обработать запрос профиля")
 	}
-}
-
-func profileDatabaseUnavailable(err error) bool {
-	var pgErr *pgconn.PgError
-	var netErr net.Error
-	var connectErr *pgconn.ConnectError
-	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) ||
-		errors.As(err, &connectErr) || pgconn.SafeToRetry(err) ||
-		(errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "08") ||
-			pgErr.Code == "57P01" || pgErr.Code == "57P02" || pgErr.Code == "57P03" || pgErr.Code == "53300"))
 }

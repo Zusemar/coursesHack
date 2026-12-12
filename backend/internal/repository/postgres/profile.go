@@ -1,47 +1,27 @@
-package profile
+package postgres
 
 import (
 	"context"
-	"errors"
-	"strconv"
 
-	"github.com/Zusemar/coursesHack/backend/internal/auth"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var ErrUnknownInterest = errors.New("unknown interest")
-
-type User struct {
-	ID             string   `json:"id"`
-	FirstName      string   `json:"firstName"`
-	LastName       string   `json:"lastName"`
-	Role           string   `json:"role"`
-	Interests      []string `json:"interests"`
-	Onboarded      bool     `json:"onboarded"`
-	OnboardingStep string   `json:"onboardingStep"`
-	Education
-}
-
-type Education struct {
-	FromMisis  bool   `json:"fromMisis"`
-	University string `json:"university"`
-}
-
-type Store struct {
+type ProfileRepository struct {
 	pool *pgxpool.Pool
 }
 
-func NewStore(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool}
+func NewProfileRepository(pool *pgxpool.Pool) *ProfileRepository {
+	return &ProfileRepository{pool: pool}
 }
 
-func (s *Store) Me(ctx context.Context, identity auth.Identity) (User, error) {
+func (s *ProfileRepository) Me(ctx context.Context, identity domain.ProfileIdentity) (domain.Profile, error) {
 	return s.updateProfile(ctx, identity, nil)
 }
 
-func (s *Store) updateProfile(ctx context.Context, identity auth.Identity, update func(pgx.Tx) error) (User, error) {
-	var user User
+func (s *ProfileRepository) updateProfile(ctx context.Context, identity domain.ProfileIdentity, update func(pgx.Tx) error) (domain.Profile, error) {
+	user := domain.Profile{ID: identity.ID}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := UpsertUser(ctx, tx, identity); err != nil {
 			return err
@@ -55,25 +35,15 @@ func (s *Store) updateProfile(ctx context.Context, identity auth.Identity, updat
 			SELECT first_name, last_name, onboarding_step, from_misis, university, `+interestLabels+`
 			FROM users WHERE telegram_id = $1
 		`, identity.ID).Scan(&user.FirstName, &user.LastName, &user.OnboardingStep,
-			&user.FromMisis, &user.University, &user.Interests)
+			&user.Education.FromMisis, &user.Education.University, &user.Interests)
 	})
 	if err != nil {
-		return User{}, err
-	}
-	user.ID = strconv.FormatInt(identity.ID, 10)
-	user.Onboarded = user.OnboardingStep == "done"
-	user.Role = "Участник ITAM"
-	if !user.FromMisis {
-		university := user.University
-		if university == "" {
-			university = "Студент другого вуза"
-		}
-		user.Role = university + " · участник ITAM"
+		return domain.Profile{}, profileError(err)
 	}
 	return user, nil
 }
 
-func (s *Store) StartOnboardingInterests(ctx context.Context, identity auth.Identity) (User, error) {
+func (s *ProfileRepository) StartOnboardingInterests(ctx context.Context, identity domain.ProfileIdentity) (domain.Profile, error) {
 	return s.updateProfile(ctx, identity, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			UPDATE users SET onboarding_step = 'interests'
@@ -83,7 +53,7 @@ func (s *Store) StartOnboardingInterests(ctx context.Context, identity auth.Iden
 	})
 }
 
-func (s *Store) CompleteOnboarding(ctx context.Context, identity auth.Identity, labels []string, education Education) (User, error) {
+func (s *ProfileRepository) CompleteOnboarding(ctx context.Context, identity domain.ProfileIdentity, labels []string, education domain.Education) (domain.Profile, error) {
 	return s.updateProfile(ctx, identity, func(tx pgx.Tx) error {
 		updated, err := tx.Exec(ctx, `
 			UPDATE users SET onboarding_step = 'done', from_misis = $2, university = $3
@@ -97,7 +67,7 @@ func (s *Store) CompleteOnboarding(ctx context.Context, identity auth.Identity, 
 	})
 }
 
-func (s *Store) SetEducation(ctx context.Context, identity auth.Identity, education Education) (User, error) {
+func (s *ProfileRepository) SetEducation(ctx context.Context, identity domain.ProfileIdentity, education domain.Education) (domain.Profile, error) {
 	return s.updateProfile(ctx, identity, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			UPDATE users SET from_misis = $2, university = $3
@@ -124,15 +94,15 @@ func ReadInterests(ctx context.Context, db interface {
 	return labels, err
 }
 
-func (s *Store) Options(ctx context.Context) ([]string, error) {
+func (s *ProfileRepository) Options(ctx context.Context) ([]string, error) {
 	var labels []string
 	err := s.pool.QueryRow(ctx, `
 		SELECT ARRAY(SELECT label FROM interest_options ORDER BY sort_order, id)
 	`).Scan(&labels)
-	return labels, err
+	return labels, profileError(err)
 }
 
-func (s *Store) SetInterests(ctx context.Context, identity auth.Identity, labels []string) ([]string, error) {
+func (s *ProfileRepository) SetInterests(ctx context.Context, identity domain.ProfileIdentity, labels []string) ([]string, error) {
 	var saved []string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// The upsert locks the user row, serializing concurrent replacements.
@@ -144,7 +114,7 @@ func (s *Store) SetInterests(ctx context.Context, identity auth.Identity, labels
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, profileError(err)
 	}
 	return saved, nil
 }
@@ -167,7 +137,7 @@ func replaceInterests(ctx context.Context, tx pgx.Tx, userID int64, labels []str
 		return nil, err
 	}
 	if len(options) != len(distinct) {
-		return nil, ErrUnknownInterest
+		return nil, domain.ErrUnknownInterest
 	}
 
 	ids := make([]string, 0, len(options))
@@ -186,7 +156,7 @@ func replaceInterests(ctx context.Context, tx pgx.Tx, userID int64, labels []str
 }
 
 // UpsertUser stores the verified Telegram identity in the caller's transaction.
-func UpsertUser(ctx context.Context, tx pgx.Tx, user auth.Identity) error {
+func UpsertUser(ctx context.Context, tx pgx.Tx, user domain.ProfileIdentity) error {
 	_, err := tx.Exec(ctx, `
 		INSERT INTO users (telegram_id, first_name, last_name, telegram_auth_date)
 		VALUES ($1, $2, $3, $4)

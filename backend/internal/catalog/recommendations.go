@@ -9,7 +9,8 @@ import (
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
-	"github.com/Zusemar/coursesHack/backend/internal/profile"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
+	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -45,7 +46,7 @@ func (s *Store) recommendationData(ctx context.Context, now time.Time, userID in
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	interests, err := profile.ReadInterests(ctx, tx, userID)
+	interests, err := postgres.ReadInterests(ctx, tx, userID)
 	if err != nil {
 		return nil, nil, nil, databaseError("read recommendation interests", err)
 	}
@@ -125,7 +126,7 @@ func (s *Store) SetRecommendationHidden(ctx context.Context, user auth.Identity,
 			_, err := tx.Exec(ctx, "DELETE FROM hidden_recommendations WHERE user_id = $1 AND activity_id = $2", user.ID, id)
 			return err
 		}
-		if err := profile.UpsertUser(ctx, tx, user); err != nil {
+		if err := postgres.UpsertUser(ctx, tx, domain.ProfileIdentity(user)); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `

@@ -20,7 +20,8 @@ import (
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/catalog"
-	"github.com/Zusemar/coursesHack/backend/internal/profile"
+	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/Zusemar/coursesHack/backend/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -200,6 +201,10 @@ func postgresTestConfig(t *testing.T, env, schemaPrefix string) *pgxpool.Config 
 	return cfg
 }
 
+func newTestProfile(pool *pgxpool.Pool) *service.Profile {
+	return service.NewProfile(postgres.NewProfileRepository(pool))
+}
+
 func TestPostgresProfile(t *testing.T) {
 	cfg := postgresTestConfig(t, "PROFILE_TEST_DATABASE_URL", "profile_test")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -211,15 +216,15 @@ func TestPostgresProfile(t *testing.T) {
 	defer pool.Close()
 
 	devToken := strings.Repeat("b", 32)
-	router := NewRouter(pool.Ping, catalog.NewStore(pool), profile.NewStore(pool), auth.NewVerifier(testBotToken, devToken))
+	router := NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), auth.NewVerifier(testBotToken, devToken))
 	now := time.Now().Add(-time.Minute)
 	user := auth.Identity{ID: 4294967300, FirstName: "Тест", LastName: "Первый"}
 	oldLogin := signedIdentity(user, now)
 	otherLogin := signedIdentity(auth.Identity{ID: 4294967301, FirstName: "Другой"}, now)
-	getMe := func(header string) profile.User {
+	getMe := func(header string) profileResponse {
 		t.Helper()
 		res := profileRequest(router, "GET", "/api/me?user_id=4294967301", "", "", header)
-		var got profile.User
+		var got profileResponse
 		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &got) != nil || got.Interests == nil {
 			t.Fatalf("GET me: %d %s", res.Code, res.Body.String())
 		}
@@ -251,6 +256,13 @@ func TestPostgresProfile(t *testing.T) {
 	var count int
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("public routes must not create users: count=%d err=%v", count, err)
+	}
+	response := profileRequest(router, "GET", "/api/me", "", "", oldLogin)
+	const expectedProfile = `{"id":"4294967300","firstName":"Тест","lastName":"Первый","role":"Участник ITAM","interests":[],"onboarded":false,"onboardingStep":"welcome","fromMisis":true,"university":""}`
+	var actual, expected map[string]any
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &actual) != nil ||
+		json.Unmarshal([]byte(expectedProfile), &expected) != nil || !reflect.DeepEqual(actual, expected) {
+		t.Fatalf("profile JSON contract: got %d %s, want %s", response.Code, response.Body.String(), expectedProfile)
 	}
 	got := getMe(oldLogin)
 	if got.ID != "4294967300" || got.FirstName != "Тест" || got.LastName != "Первый" || got.Role != "Участник ITAM" || len(got.Interests) != 0 {
@@ -297,7 +309,7 @@ func TestPostgresProfile(t *testing.T) {
 	if dev.ID != "4503599627370496" || len(dev.Interests) != 0 {
 		t.Fatalf("unexpected dev profile %+v", dev)
 	}
-	production := NewRouter(nil, nil, profile.NewStore(pool), auth.NewVerifier(testBotToken, ""))
+	production := NewRouter(nil, nil, newTestProfile(pool), auth.NewVerifier(testBotToken, ""))
 	requireAPIError(t, profileRequest(production, "GET", "/api/me", "", "", "dev "+devToken), 401, "AUTH_INVALID")
 
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 3 {
@@ -325,7 +337,7 @@ func TestPostgresOnboarding(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	router := NewRouter(pool.Ping, catalog.NewStore(pool), profile.NewStore(pool), auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), auth.NewVerifier(testBotToken, ""))
 	identity := auth.Identity{ID: 301, FirstName: "Алиса"}
 	alice := signedIdentity(identity, time.Now().Add(-time.Minute))
 	aliceAgain := signedIdentity(identity, time.Now())
@@ -341,9 +353,9 @@ func TestPostgresOnboarding(t *testing.T) {
 			t.Fatalf("%s %s: %d %s", method, path, res.Code, res.Body)
 		}
 	}
-	user := func(method, path, body, header string) profile.User {
+	user := func(method, path, body, header string) profileResponse {
 		t.Helper()
-		var result profile.User
+		var result profileResponse
 		call(method, path, body, header, &result)
 		return result
 	}
@@ -421,7 +433,7 @@ func TestProfileDatabaseErrors(t *testing.T) {
 		status int
 		code   string
 	}{
-		{context.DeadlineExceeded, 503, "UNAVAILABLE"},
+		{service.ErrProfileUnavailable, 503, "UNAVAILABLE"},
 		{errors.New("internal details"), 500, "INTERNAL"},
 	} {
 		res := httptest.NewRecorder()

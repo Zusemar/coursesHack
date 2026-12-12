@@ -111,6 +111,15 @@ CATALOG_TEST_DATABASE_URL="$DATABASE_URL" PROFILE_TEST_DATABASE_URL="$DATABASE_U
 
 Укажите локальную тестовую базу в `DATABASE_URL`. У роли должно быть право создать схему. Интеграционные тесты применяют goose в отдельных схемах и удаляют их после выполнения.
 
+Для проверки профиля, авторизации и онбординга отдельно запустите из `backend`:
+
+```sh
+PROFILE_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 -v ./internal/httpapi \
+  -run '^Test(AuthorizationMiddleware|ProfileRequestValidation|OnboardingRequestValidation|ProfileDatabaseErrors|PostgresProfile|PostgresOnboarding)$'
+```
+
+Проверьте, что `TestPostgresProfile` и `TestPostgresOnboarding` отмечены `PASS`. Размещение кода профиля и границы транзакций описаны в [контексте проекта](docs/PROJECT_CONTEXT.md#архитектура-backend).
+
 ```sh
 curl -fsS -G --data-urlencode 'q=дизайн' --data-urlencode 'scope=misis' http://127.0.0.1:8080/api/catalog
 curl -fsS 'http://127.0.0.1:8080/api/catalog?scope=external'

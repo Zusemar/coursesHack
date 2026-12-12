@@ -15,7 +15,8 @@ import (
 	"github.com/Zusemar/coursesHack/backend/internal/catalog"
 	"github.com/Zusemar/coursesHack/backend/internal/config"
 	"github.com/Zusemar/coursesHack/backend/internal/httpapi"
-	"github.com/Zusemar/coursesHack/backend/internal/profile"
+	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/Zusemar/coursesHack/backend/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -66,9 +67,10 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	verifier := auth.NewVerifier(cfg.TelegramBotToken, cfg.DevAuthToken)
+	profiles := service.NewProfile(postgres.NewProfileRepository(pool))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(pool.Ping, catalog.NewStore(pool), profile.NewStore(pool), verifier),
+		Handler:           httpapi.NewRouter(pool.Ping, catalog.NewStore(pool), profiles, verifier),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

@@ -12,7 +12,6 @@ import (
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/catalog"
-	"github.com/Zusemar/coursesHack/backend/internal/profile"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -56,7 +55,7 @@ func TestPostgresCalendar(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	router := NewRouter(pool.Ping, catalog.NewStore(pool), profile.NewStore(pool), auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), auth.NewVerifier(testBotToken, ""))
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 

@@ -20,7 +20,7 @@ type catalogStore interface {
 	homeStore
 }
 
-func NewRouter(ping func(context.Context) error, catalog catalogStore, profiles profileStore, verifier auth.Verifier) http.Handler {
+func NewRouter(ping func(context.Context) error, catalog catalogStore, profiles profileService, verifier auth.Verifier) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {

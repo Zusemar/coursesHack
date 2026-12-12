@@ -9,7 +9,6 @@ import (
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/catalog"
-	"github.com/Zusemar/coursesHack/backend/internal/profile"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -58,7 +57,7 @@ func TestPostgresActivityActions(t *testing.T) {
 	}
 	pool := openPool()
 	verifier := auth.NewVerifier(testBotToken, "")
-	router := NewRouter(pool.Ping, catalog.NewStore(pool), profile.NewStore(pool), verifier)
+	router := NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), verifier)
 	if _, err := pool.Exec(ctx, registrationFixture); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +242,7 @@ func TestPostgresActivityActions(t *testing.T) {
 		persisted := requireJSON[catalog.Registration](t, do("POST", "/api/activities/persist/registrations", alice), 201)
 		pool.Close()
 		pool = openPool()
-		router = NewRouter(pool.Ping, catalog.NewStore(pool), profile.NewStore(pool), verifier)
+		router = NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), verifier)
 		wantViewer(getActivity("/api/activities/persist", alice).Viewer, persisted.ID, false)
 		wantViewer(getActivity("/api/activities/external", alice).Viewer, "", true)
 

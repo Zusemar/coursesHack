@@ -9,7 +9,6 @@ import (
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/catalog"
-	"github.com/Zusemar/coursesHack/backend/internal/profile"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -46,7 +45,7 @@ func TestPostgresHome(t *testing.T) {
 	if _, err := pool.Exec(ctx, homeFixture); err != nil {
 		t.Fatal(err)
 	}
-	router := NewRouter(pool.Ping, catalog.NewStore(pool), profile.NewStore(pool), auth.NewVerifier(testBotToken, ""))
+	router := NewRouter(pool.Ping, catalog.NewStore(pool), newTestProfile(pool), auth.NewVerifier(testBotToken, ""))
 	alice := signedIdentity(auth.Identity{ID: 2001, FirstName: "Алиса"}, time.Now())
 	bob := signedIdentity(auth.Identity{ID: 2002, FirstName: "Борис"}, time.Now())
 

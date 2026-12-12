@@ -6,7 +6,8 @@ import (
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
-	"github.com/Zusemar/coursesHack/backend/internal/profile"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
+	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -74,7 +75,7 @@ func (s *Store) Register(ctx context.Context, user auth.Identity, id string) (Re
 			return err
 		}
 
-		if err := profile.UpsertUser(ctx, tx, user); err != nil {
+		if err := postgres.UpsertUser(ctx, tx, domain.ProfileIdentity(user)); err != nil {
 			return err
 		}
 
@@ -120,7 +121,7 @@ func (s *Store) SaveActivity(ctx context.Context, user auth.Identity, id string)
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if err := profile.UpsertUser(ctx, tx, user); err != nil {
+		if err := postgres.UpsertUser(ctx, tx, domain.ProfileIdentity(user)); err != nil {
 			return err
 		}
 		created = true
@@ -189,7 +190,7 @@ func (s *Store) SetEnrollment(ctx context.Context, user auth.Identity, id string
 		if !open {
 			return ErrEnrollmentClosed
 		}
-		if err := profile.UpsertUser(ctx, tx, user); err != nil {
+		if err := postgres.UpsertUser(ctx, tx, domain.ProfileIdentity(user)); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, "INSERT INTO course_enrollments (user_id, course_id) VALUES ($1, $2)", user.ID, id)
