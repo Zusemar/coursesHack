@@ -56,3 +56,44 @@ func TestNormalizeExternalEvent(t *testing.T) {
 		t.Fatalf("deadline-only internship: %+v, %v", e, err)
 	}
 }
+
+func TestInternshipObservation(t *testing.T) {
+	now := time.Date(2026, 12, 12, 13, 0, 0, 0, time.UTC)
+	r := RawEvent{ExternalID: "id", Title: "Go", URL: "https://example.org/jobs"}
+	check := func(want bool) ExternalEvent {
+		t.Helper()
+		e, err := NormalizeExternalEvent(r, "jobs", "internship", now)
+		if (err == nil) != want {
+			t.Fatalf("%+v %v", e, err)
+		}
+		return e
+	}
+	e := check(true)
+	if e.Deadline != nil || e.StartsAt != nil || e.VisibleUntil == nil || !e.VisibleUntil.Equal(now.Add(internshipWindow)) {
+		t.Fatal(e)
+	}
+	r.Observation = &Observation{LastSeenAt: now, DeadlineOn: "2026-12-12"}
+	check(false)
+	r.ObservationSource = "jobs"
+	e = check(true)
+	if e.DeadlineOn != "2026-12-12" || e.Deadline != nil || e.VisibleUntil != nil {
+		t.Fatal(e)
+	}
+	r.Observation.DeadlineOn = "2026-12-11"
+	check(false)
+	r.Observation.DeadlineOn = "2026-02-30"
+	check(false)
+	r.Observation.DeadlineOn = ""
+	check(false)
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	r.StartsAt, r.Deadline = &future, &past
+	check(false)
+	r.Deadline = &future
+	check(true)
+	r.Observation.ExpiresAt = &future
+	check(false)
+	r.Observation = nil
+	r.StartsAt, r.Deadline = nil, nil
+	r.Kind = "meetup"
+	check(false)
+}

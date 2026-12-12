@@ -66,6 +66,8 @@ type activityResponse struct {
 	CourseID          *string            `json:"courseId"`
 	LessonNumber      *int               `json:"lessonNumber"`
 	Course            *courseRefResponse `json:"course"`
+	DeadlineOn        *string            `json:"deadlineOn,omitempty"`
+	StartsOn          *string            `json:"startsOn,omitempty"`
 	Deadline          *time.Time         `json:"deadline"`
 	TeamSize          *string            `json:"teamSize"`
 	Format            *string            `json:"format"`
@@ -209,6 +211,8 @@ func toActivityResponse(activity service.Activity) activityResponse {
 		LessonNumber:      activity.LessonNumber,
 		Course:            (*courseRefResponse)(activity.Course),
 		Deadline:          activity.Deadline,
+		DeadlineOn:        activity.DeadlineOn,
+		StartsOn:          activity.StartsOn,
 		TeamSize:          activity.TeamSize,
 		Format:            activity.Format,
 		StartLabel:        activity.StartLabel,

@@ -37,21 +37,33 @@ func (r *ExternalImportRepository) SaveExternalEvent(ctx context.Context, e serv
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", e.Source+"\n"+e.ExternalID); err != nil {
 			return err
 		}
-		var activityID, hash string
+		var activityID, hash, kind string
 		err := tx.QueryRow(ctx, `
-			SELECT activity_id, content_hash FROM external_imports WHERE source = $1 AND external_id = $2
-		`, e.Source, e.ExternalID).Scan(&activityID, &hash)
+			SELECT x.activity_id,x.content_hash,a.kind FROM external_imports x JOIN activities a ON a.id=x.activity_id WHERE x.source=$1 AND x.external_id=$2
+		`, e.Source, e.ExternalID).Scan(&activityID, &hash, &kind)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err == nil && (kind == "internship") != (e.Kind == "internship") {
+			outcome = service.ImportRejected
+			return nil
+		}
+		if errors.Is(err, pgx.ErrNoRows) && e.Withdraw == "" {
+			duplicate, dupErr := hasDuplicate(ctx, tx, e)
+			if dupErr != nil || duplicate {
+				outcome = service.ImportDuplicate
+				return dupErr
+			}
+		}
+		result, syncErr := syncInternship(ctx, tx, e, now)
+		if syncErr != nil || result != "" {
+			outcome = result
+			return syncErr
+		}
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			duplicate, err := hasDuplicate(ctx, tx, e)
-			if err != nil || duplicate {
-				outcome = service.ImportDuplicate
-				return err
-			}
 			outcome = service.ImportCreated
 			return createExternal(ctx, tx, e, publish, now)
-		case err != nil:
-			return err
 		case hash == e.Hash:
 			outcome = service.ImportUnchanged
 			if publish {
@@ -123,7 +135,7 @@ func createExternal(ctx context.Context, tx pgx.Tx, e service.ExternalEvent, pub
 	return err
 }
 
-// updateExternal refreshes source fields. Publication is never withdrawn by an import.
+// updateExternal refreshes source fields after lifecycle checks.
 func updateExternal(ctx context.Context, tx pgx.Tx, e service.ExternalEvent, publish bool, now time.Time) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE activities SET kind = $2, title = $3, description = $4, eyebrow = $5, organizer = $6,

@@ -33,6 +33,7 @@ backend/
 │   │   ├── catalog_response.go
 │   │   ├── catalog_test.go
 │   │   ├── home.go
+│   │   ├── internship_test.go
 │   │   ├── external_import_test.go
 │   │   ├── home_test.go
 │   │   ├── notifications.go
@@ -58,6 +59,7 @@ backend/
 │   │       ├── demo.sql
 │   │       ├── errors.go
 │   │       ├── errors_test.go
+│   │       ├── internship.go
 │   │       ├── external_import.go
 │   │       ├── notifications.go
 │   │       ├── participation.go
@@ -71,7 +73,9 @@ backend/
 │   │   ├── catalog.go
 │   │   ├── catalog_models.go
 │   │   ├── courses.go
+│   │   ├── internship.go
 │   │   ├── external_import.go
+│   │   ├── internship_test.go
 │   │   ├── external_import_test.go
 │   │   ├── home.go
 │   │   ├── notifications.go
@@ -97,6 +101,8 @@ backend/
 │   ├── 00008_institutes_education.sql
 │   ├── 00009_notifications.sql
 │   ├── 00010_external_imports.sql
+│   ├── 00011_interest_tags.sql
+│   ├── 00012_internship_lifecycle.sql
 │   └── migrations.go
 ├── .dockerignore
 ├── Dockerfile
@@ -153,6 +159,8 @@ flowchart LR
 - Набор на курс блокирует строку курса в отдельной транзакции. Профиль и интересы используют транзакции с блокировкой пользователя. Домен нормализует данные об учёбе, а внешний ключ PostgreSQL проверяет институт. Переход ко второму экрану сохраняет интересы и шаг атомарно. Повтор завершённого онбординга возвращает актуальный профиль.
 - Каталог, «Мои курсы» и персональная подборка читаются в `REPEATABLE READ READ ONLY`. Подборка включает активности, интересы и скрытые карточки из одного снимка. Гостевая главная и календарь используют одну выборку активностей. Скрытие рекомендации использует ту же блокировку активности, что и другие личные действия.
 - Авторизация запроса проверяет учётные данные. Создание и обновление пользователя выполняются при чтении профиля и в соответствующих командах. Это сохраняет прежний порядок операций, включая запись пользователя и регистрации одной транзакцией.
+
+Отдельный Go-модуль `event-parser` передаёт файлы JSON через [скрипт обновления](../scripts/update-catalog.sh). Доступ к БД есть у CLI backend. Импорт блокирует ключ источника и ID в транзакции, команда `expire-internships` фиксирует истечение. Чтение учитывает срок сразу.
 
 ## Запуск и проверка
 

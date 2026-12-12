@@ -13,45 +13,53 @@ import (
 	"unicode/utf8"
 )
 
-// External import turns events from an allowed source into external catalog cards. Nothing is
-// invented: an event without a title, an HTTPS link to the original or a date is rejected.
+// External import turns events from an allowed source into external catalog cards. Only internships may omit exact dates.
 
 // RawEvent is one event as read from a source file, before validation.
 type RawEvent struct {
-	ExternalID  string
-	Title       string
-	URL         string
-	Kind        string // hackathon, meetup or internship; empty means the import default
-	Description string
-	Organizer   string
-	Location    string
-	Topic       string
-	Tags        []string
-	StartsAt    *time.Time
-	EndsAt      *time.Time
-	Deadline    *time.Time
+	Observation       *Observation
+	ObservationSource string
+	ExternalID        string
+	Title             string
+	URL               string
+	Kind              string // hackathon, meetup or internship; empty means the import default
+	Description       string
+	Organizer         string
+	Location          string
+	Topic             string
+	Tags              []string
+	StartsAt          *time.Time
+	EndsAt            *time.Time
+	Deadline          *time.Time
 }
 
 // ExternalEvent is a validated event ready to be stored as an external activity.
 type ExternalEvent struct {
-	Source      string
-	ExternalID  string
-	ActivityID  string
-	Kind        string
-	Title       string
-	URL         string
-	Description string
-	Organizer   string
-	Location    *string
-	Topic       *string
-	Tags        []string
-	StartsAt    *time.Time
-	EndsAt      *time.Time
-	Deadline    *time.Time
-	Hash        string
+	SeenAt       time.Time
+	VisibleUntil *time.Time
+	DeadlineOn   string
+	StartsOn     string
+	Withdraw     string
+	Reopen       bool
+	Source       string
+	ExternalID   string
+	ActivityID   string
+	Kind         string
+	Title        string
+	URL          string
+	Description  string
+	Organizer    string
+	Location     *string
+	Topic        *string
+	Tags         []string
+	StartsAt     *time.Time
+	EndsAt       *time.Time
+	Deadline     *time.Time
+	Hash         string
 }
 
 type ImportOptions struct {
+	ReopenID    string // single explicitly reviewed new intake
 	Source      string
 	DefaultKind string
 	Publish     bool // false keeps new cards unpublished until reviewed
@@ -61,6 +69,7 @@ type ImportOptions struct {
 type ImportOutcome string
 
 const (
+	ImportWithdrawn ImportOutcome = "withdrawn"
 	ImportCreated   ImportOutcome = "created"
 	ImportUpdated   ImportOutcome = "updated"
 	ImportUnchanged ImportOutcome = "unchanged"
@@ -102,6 +111,9 @@ func (i *ExternalImporter) Import(ctx context.Context, events []RawEvent, option
 	if !slices.Contains(importKinds, options.DefaultKind) {
 		return nil, fmt.Errorf("%w: kind must be hackathon, meetup or internship", ErrInvalidImport)
 	}
+	if options.ReopenID != "" && (!options.Publish || len(events) != 1 || events[0].ExternalID != options.ReopenID) {
+		return nil, fmt.Errorf("%w: reopening requires -publish and a single matching ID", ErrInvalidImport)
+	}
 	results := make([]ImportResult, 0, len(events))
 	seen := map[string]bool{}
 	for _, raw := range events {
@@ -119,11 +131,21 @@ func (i *ExternalImporter) Import(ctx context.Context, events []RawEvent, option
 			continue
 		}
 		seen[event.ExternalID] = true
+		if options.ReopenID != "" {
+			dated := event.Deadline != nil || event.DeadlineOn != "" || event.StartsAt != nil || event.StartsOn != ""
+			if event.SeenAt.IsZero() || event.Withdraw != "" || !dated {
+				return nil, fmt.Errorf("%w: reopening requires an observed, dated internship", ErrInvalidImport)
+			}
+			event.Reopen = true
+		}
 		outcome, err := i.repository.SaveExternalEvent(ctx, event, options.Publish, options.Now)
 		if err != nil {
 			return results, err
 		}
 		result.Outcome = outcome
+		if outcome == ImportRejected {
+			result.Reason = "устаревшее наблюдение или блокировка публикации"
+		}
 		results = append(results, result)
 	}
 	return results, nil
@@ -153,21 +175,31 @@ func NormalizeExternalEvent(raw RawEvent, source, defaultKind string, now time.T
 	if utf8.RuneCountInString(event.Description) > 4000 {
 		event.Description = string([]rune(event.Description)[:3999]) + "…"
 	}
-	switch {
-	case event.ExternalID == "" || utf8.RuneCountInString(event.ExternalID) > 500:
+	if event.ExternalID == "" || utf8.RuneCountInString(event.ExternalID) > 500 {
 		return ExternalEvent{}, errors.New("нет ID события в источнике")
-	case event.Title == "":
-		return ExternalEvent{}, errors.New("нет названия")
-	case !validHTTPS(event.URL):
-		return ExternalEvent{}, errors.New("нет HTTPS-ссылки на оригинал")
-	case event.StartsAt == nil && event.Deadline == nil:
-		return ExternalEvent{}, errors.New("нет даты начала и дедлайна")
 	}
 	if event.Kind == "" {
 		event.Kind = defaultKind
 	}
 	if !slices.Contains(importKinds, event.Kind) {
 		return ExternalEvent{}, fmt.Errorf("неизвестный формат %q", event.Kind)
+	}
+	id := sha256.Sum256([]byte(source + "\x00" + event.ExternalID))
+	event.ActivityID = "ext-" + hex.EncodeToString(id[:6])
+
+	if err := event.applyObservation(raw, now); err != nil {
+		return ExternalEvent{}, err
+	}
+	if event.Withdraw != "" {
+		return event, nil
+	}
+	switch {
+	case event.Title == "":
+		return ExternalEvent{}, errors.New("нет названия")
+	case !validHTTPS(event.URL):
+		return ExternalEvent{}, errors.New("нет HTTPS-ссылки на оригинал")
+	case event.Kind != "internship" && event.StartsAt == nil && event.Deadline == nil:
+		return ExternalEvent{}, errors.New("нет даты начала и дедлайна")
 	}
 	if event.StartsAt != nil {
 		if event.EndsAt == nil || !event.EndsAt.After(*event.StartsAt) {
@@ -179,7 +211,7 @@ func NormalizeExternalEvent(raw RawEvent, source, defaultKind string, now time.T
 		if !event.EndsAt.After(now) && (event.Deadline == nil || !event.Deadline.After(now)) {
 			return ExternalEvent{}, errors.New("событие уже прошло")
 		}
-	} else if !event.Deadline.After(now) {
+	} else if event.Deadline != nil && !event.Deadline.After(now) {
 		return ExternalEvent{}, errors.New("дедлайн уже прошёл")
 	}
 	if event.Organizer == "" {
@@ -200,12 +232,13 @@ func NormalizeExternalEvent(raw RawEvent, source, defaultKind string, now time.T
 		event.Tags = []string{}
 	}
 
-	id := sha256.Sum256([]byte(source + "\x00" + event.ExternalID))
-	event.ActivityID = "ext-" + hex.EncodeToString(id[:6])
 	content := sha256.New()
 	for _, part := range []string{event.Kind, event.Title, event.URL, event.Description, event.Organizer, value(event.Location),
 		value(event.Topic), strings.Join(event.Tags, ","), timeKey(event.StartsAt), timeKey(event.EndsAt), timeKey(event.Deadline)} {
 		content.Write([]byte(part + "\x00"))
+	}
+	if event.DeadlineOn != "" || event.StartsOn != "" {
+		content.Write([]byte(event.DeadlineOn + "\x00" + event.StartsOn))
 	}
 	event.Hash = hex.EncodeToString(content.Sum(nil))
 	return event, nil

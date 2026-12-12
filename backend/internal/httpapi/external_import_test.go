@@ -19,7 +19,13 @@ func TestPostgresExternalImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	day := time.Now().Add(72 * time.Hour).Truncate(time.Hour)
+	// The duplicate one hour later must still be on the same Moscow day.
+	zone, err := time.LoadLocation("Europe/Moscow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	date := time.Now().In(zone).AddDate(0, 0, 3)
+	day := time.Date(date.Year(), date.Month(), date.Day(), 12, 0, 0, 0, zone)
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO activities (id, kind, title, description, eyebrow, series, poster_number, art, color, organizer, published_at)
 		VALUES ('winter', 'hackathon', 'Зимний Хакатон', '', '', '', '01', 'arc', 'mint', 'ITAM', now())

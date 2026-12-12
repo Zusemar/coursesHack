@@ -134,6 +134,53 @@ go run . import-events -source "Название источника" -publish ev
 
 JSON: `{"events":[{"id","title","url","kind","description","organizer","location","topic","tags","startsAt","endsAt","deadline"}]}`, время в RFC 3339. [Правила импорта](specs/external-import.md)
 
+### Обновление внешнего каталога
+
+Команды ниже запускаются из корня репозитория. Для локальной проверки можно поднять отдельную БД с собственным томом и портом. Нужны Docker, Go 1.26+ и Node.js 18+. Сохраните экспортированные переменные в терминале импорта.
+
+```sh
+POSTGRES_PORT=55432 docker compose -p itam-import-test --env-file .env.example up -d --wait db
+export DATABASE_URL='postgres://itam:itam_local_only@127.0.0.1:55432/itam?sslmode=disable'
+export PARSER_STATE_DIR="$PWD/event-parser/.parser-state"
+(cd backend && go run . migrate)
+(cd backend && HTTP_ADDR=127.0.0.1:8080 NOTIFICATIONS=off go run .) &
+(cd frontend && ITAM_API_UPSTREAM=http://127.0.0.1:8080 npm start) &
+./scripts/update-catalog.sh
+```
+
+Скрипт печатает путь `Feeds`, собирает четыре источника и импортирует только законченные JSON текущего запуска. Новые карточки ждут проверки. **Уже опубликованные карточки обновляются, явные снятия исполняются и без `-publish`.** Если источник недоступен, обработка остальных и `expire-internships` продолжаются, код завершения будет ненулевым. Смотрите также счётчик `rejected` в отчёте CLI. Пропуск карточки не означает закрытие. Технический срок стажировки без дат истекает через 14 суток от первого наблюдения.
+
+Для ручного запуска вместо скрипта используйте следующие команды. Если часть источников недоступна, проверьте список созданных файлов.
+
+```sh
+mkdir -p "$PARSER_STATE_DIR"
+FEEDS=$(mktemp -d "$PARSER_STATE_DIR/run.XXXXXXXX")
+(cd event-parser && go run ./cmd/parser -source all -state-dir "$PARSER_STATE_DIR" -output "$FEEDS")
+(cd backend && go run . import-events -source futuretoday -format json "$FEEDS/futuretoday.json")
+```
+
+После автоматического сбора скопируйте путь из строки `Feeds` в переменную `FEEDS` командой `export FEEDS="/абсолютный/путь/к/run.XXXXXXXX"`. Проверьте ссылки, даты, организаторов, дубли и сигналы снятия. Для публикации всего проверенного каталога выполните первую команду ниже. Для отдельной программы подготовьте файл по [правилам выборки lifecycle](event-parser/INTEGRATION.md) и используйте CLI только для этого файла.
+
+```sh
+./scripts/update-catalog.sh --publish-reviewed "$FEEDS"
+curl -fsS 'http://127.0.0.1:8080/api/catalog?scope=external&category=internship'
+```
+
+```sh
+(cd backend && go run . import-events -source futuretoday -publish "$FEEDS/futuretoday-reviewed.json")
+```
+
+Откройте [каталог с реальным API](http://127.0.0.1:5173/?api=http#/catalog). В деталях доступны ссылка и даты программы. Стажировки не попадают в расписание. После снятия планы сохраняются в БД. Старый файл и обычный `-publish` не откроют закрытый набор. [Повторное открытие](event-parser/INTEGRATION.md) требует решения редактора.
+
+Для периодического обновления после согласования добавьте в cron, заменив путь к репозиторию. Задайте в окружении планировщика PATH с Go, DATABASE_URL и постоянный абсолютный PARSER_STATE_DIR. Пример запускает сбор ежедневно и фиксирует истечение каждый час. Новые карточки публикует редактор отдельно.
+
+```cron
+15 4 * * * cd /opt/itam && ./scripts/update-catalog.sh
+0 * * * * cd /opt/itam/backend && go run . expire-internships
+```
+
+Не запускайте два сбора с общей историей. Храните резервную копию истории. Снимки `run.*` сохраняются отдельно. После аварии проверьте отсутствие работающего процесса перед снятием блокировки `update.lock`. [Источники и ограничения](event-parser/README.md)
+
 ## Проверки
 
 ```sh
@@ -148,7 +195,14 @@ CATALOG_TEST_DATABASE_URL="$DATABASE_URL" PROFILE_TEST_DATABASE_URL="$DATABASE_U
 
 Укажите локальную тестовую базу в `DATABASE_URL`. У роли должно быть право создать схему. Интеграционные тесты применяют goose в отдельных схемах и удаляют их после выполнения.
 
-Для race-прогона с PostgreSQL используйте те же пять переменных `*_TEST_DATABASE_URL` с командой `go test -race -count=1 ./...`. Проверьте в выводе `-v`, что семь наборов `TestPostgres*` получили `PASS`. Из `frontend` запустите `node --test` для проверки HTTP-адаптера.
+Для race-прогона с PostgreSQL используйте те же пять переменных `*_TEST_DATABASE_URL` с командой `go test -race -count=1 ./...`. Проверьте в выводе `-v`, что 11 наборов `TestPostgres*` получили `PASS`. Из `frontend` запустите `node --test` для проверки HTTP-адаптера.
+
+Из корня для парсера и клиента выполните следующее. Для включения TestReplaySaved задайте PARSER_REPLAY равным абсолютному пути к выгрузке с обычными и native JSON Sobes, FutureToday и Hackrus.
+
+```sh
+(cd event-parser && go test -count=1 ./... && go test -race -count=1 ./... && go vet ./...)
+(cd frontend && node --test)
+```
 
 Для проверки профиля, авторизации и онбординга отдельно запустите из `backend`:
 

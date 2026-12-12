@@ -1,0 +1,934 @@
+diff --git a/backend/internal/domain/catalog.go b/backend/internal/domain/catalog.go
+index a1fd54f..b7400f1 100644
+--- a/backend/internal/domain/catalog.go
++++ b/backend/internal/domain/catalog.go
+@@ -69,6 +69,8 @@ type Activity struct {
+ 	LessonNumber *int
+ 	Course       *CourseRef
+ 	Deadline     *time.Time
++	DeadlineOn   *string
++	StartsOn     *string
+ 	TeamSize     *string
+ 	Format       *string
+ 	StartLabel   *string
+diff --git a/backend/internal/httpapi/catalog_response.go b/backend/internal/httpapi/catalog_response.go
+index 2b82ddb..e42ebfa 100644
+--- a/backend/internal/httpapi/catalog_response.go
++++ b/backend/internal/httpapi/catalog_response.go
+@@ -66,6 +66,8 @@ type activityResponse struct {
+ 	CourseID          *string            `json:"courseId"`
+ 	LessonNumber      *int               `json:"lessonNumber"`
+ 	Course            *courseRefResponse `json:"course"`
++	DeadlineOn        *string            `json:"deadlineOn,omitempty"`
++	StartsOn          *string            `json:"startsOn,omitempty"`
+ 	Deadline          *time.Time         `json:"deadline"`
+ 	TeamSize          *string            `json:"teamSize"`
+ 	Format            *string            `json:"format"`
+@@ -209,6 +211,8 @@ func toActivityResponse(activity service.Activity) activityResponse {
+ 		LessonNumber:      activity.LessonNumber,
+ 		Course:            (*courseRefResponse)(activity.Course),
+ 		Deadline:          activity.Deadline,
++		DeadlineOn:        activity.DeadlineOn,
++		StartsOn:          activity.StartsOn,
+ 		TeamSize:          activity.TeamSize,
+ 		Format:            activity.Format,
+ 		StartLabel:        activity.StartLabel,
+diff --git a/backend/internal/httpapi/external_import_test.go b/backend/internal/httpapi/external_import_test.go
+index 4f104bf..2ebf3f4 100644
+--- a/backend/internal/httpapi/external_import_test.go
++++ b/backend/internal/httpapi/external_import_test.go
+@@ -19,7 +19,13 @@ func TestPostgresExternalImport(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	t.Cleanup(pool.Close)
+-	day := time.Now().Add(72 * time.Hour).Truncate(time.Hour)
++	// The duplicate one hour later must still be on the same Moscow day.
++	zone, err := time.LoadLocation("Europe/Moscow")
++	if err != nil {
++		t.Fatal(err)
++	}
++	date := time.Now().In(zone).AddDate(0, 0, 3)
++	day := time.Date(date.Year(), date.Month(), date.Day(), 12, 0, 0, 0, zone)
+ 	if _, err := pool.Exec(ctx, `
+ 		INSERT INTO activities (id, kind, title, description, eyebrow, series, poster_number, art, color, organizer, published_at)
+ 		VALUES ('winter', 'hackathon', 'Зимний Хакатон', '', '', '', '01', 'arc', 'mint', 'ITAM', now())
+diff --git a/backend/internal/httpapi/internship_test.go b/backend/internal/httpapi/internship_test.go
+new file mode 100644
+index 0000000..a63c33c
+--- /dev/null
++++ b/backend/internal/httpapi/internship_test.go
+@@ -0,0 +1,107 @@
++package httpapi
++
++import (
++	"fmt"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/Zusemar/coursesHack/backend/internal/domain"
++	"github.com/Zusemar/coursesHack/backend/internal/importer"
++	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
++	"github.com/Zusemar/coursesHack/backend/internal/service"
++	"github.com/jackc/pgx/v5/pgxpool"
++)
++
++func TestPostgresInternshipLifecycle(t *testing.T) {
++	cfg := postgresTestConfig(t, "CATALOG_TEST_DATABASE_URL", "lifecycle_test")
++	ctx := t.Context()
++	pool, err := pgxpool.NewWithConfig(ctx, cfg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer pool.Close()
++	repo := postgres.NewExternalImportRepository(pool)
++	router := newTestRouter(pool, testAuthenticator(testBotToken, ""))
++	now := time.Now().UTC().Truncate(time.Second)
++	at := func(h int) string { return now.Add(time.Duration(h) * time.Hour).Format(time.RFC3339) }
++	run := func(body string, publish bool, reopen string, want service.ImportOutcome) string {
++		t.Helper()
++		rows, err := importer.ParseJSON(strings.NewReader(body))
++		if err != nil {
++			t.Fatal(err)
++		}
++		result, err := service.NewExternalImporter(repo).Import(ctx, rows, service.ImportOptions{Source: "jobs", DefaultKind: "meetup", Publish: publish, Now: now, ReopenID: reopen})
++		if err != nil || len(result) != 1 || result[0].Outcome != want {
++			t.Fatalf("%+v %v", result, err)
++		}
++		return result[0].ActivityID
++	}
++	feed := func(id, stamp, fields string) string {
++		return fmt.Sprintf(`{"events":[{"id":"%s","kind":"internship","title":"Go","url":"https://example.org/jobs"}],"lifecycle":{"source":"jobs","observations":{"%s":{"lastSeenAt":"%s",%s}}}}`, id, id, stamp, fields)
++	}
++	active := feed("a", at(-4), `"expiresAt":"`+at(1)+`"`)
++	id := run(active, false, "", service.ImportCreated)
++	get := func(id string, want int) {
++		t.Helper()
++		r := profileRequest(router, "GET", "/api/activities/"+id, "", "")
++		if r.Code != want {
++			t.Fatalf("%s: %d, want %d: %s", id, r.Code, want, r.Body.String())
++		}
++	}
++	get(id, 404)
++	run(active, true, "", service.ImportUnchanged)
++	get(id, 200)
++	run(strings.Replace(active, "Go", "Python", 1), false, "", service.ImportUpdated)
++	alice := signedIdentity(domain.Identity{ID: 101, FirstName: "Alice"}, now)
++	requireJSON[savedActivityResponse](t, profileRequest(router, "PUT", "/api/activities/"+id+"/saved/me", "", "", alice), 201)
++	// A partial file containing only b must leave a alone.
++	day := now.AddDate(0, 0, 4).Format(time.DateOnly)
++	b := feed("b", at(-3), `"deadlineOn":"`+day+`"`)
++	second := run(b, true, "", service.ImportCreated)
++	if _, err := importer.ParseJSON(strings.NewReader(b[:len(b)-3])); err == nil {
++		t.Fatal("accepted partial JSON")
++	}
++	listing := requireJSON[struct{ Counts map[string]int }](t, profileRequest(router, "GET", "/api/catalog?category=internship&scope=external", "", ""), 200)
++	if listing.Counts["internship"] != 2 {
++		t.Fatal(listing)
++	}
++	closeFeed := `{"events":[],"lifecycle":{"source":"jobs","observations":{"a":{"lastSeenAt":"` + at(-2) + `","reason":"closed"}}}}`
++	run(closeFeed, false, "", service.ImportWithdrawn)
++	get(id, 404)
++	get(second, 200)
++	run(active, true, "", service.ImportRejected)
++	newer := feed("a", at(-1), `"deadlineOn":"`+day+`"`)
++	run(newer, true, "", service.ImportRejected)
++	get(id, 404)
++	run(newer, true, "a", service.ImportUpdated)
++	run(closeFeed, false, "", service.ImportRejected)
++	get(id, 200)
++	var count int
++	if err := pool.QueryRow(ctx, "SELECT count(*) FROM saved_activities WHERE activity_id=$1 AND user_id=101", id).Scan(&count); err != nil || count != 1 {
++		t.Fatal(count, err)
++	}
++	third := run(feed("c", at(-4), `"expiresAt":"`+at(1)+`"`), true, "", service.ImportCreated)
++	run(feed("c", at(-1), `"expiresAt":"`+at(100)+`"`), true, "", service.ImportUnchanged)
++	expire := func(stamp time.Time, want int64) {
++		t.Helper()
++		if n, err := repo.ExpireInternships(ctx, stamp); n != want || err != nil {
++			t.Fatal(n, err)
++		}
++	}
++	expire(now.Add(time.Hour), 1)
++	get(third, 404)
++	expire(now.Add(time.Hour), 0)
++	zone, _ := time.LoadLocation("Europe/Moscow")
++	midnight, err := time.ParseInLocation(time.DateOnly, day, zone)
++	if err != nil {
++		t.Fatal(err)
++	}
++	expire(midnight.AddDate(0, 0, 1).Add(-time.Second), 0)
++	expire(midnight.AddDate(0, 0, 1), 2)
++	get(id, 404)
++	get(second, 404)
++	if err := pool.QueryRow(ctx, "SELECT count(*) FROM saved_activities WHERE activity_id=$1", id).Scan(&count); err != nil || count != 1 {
++		t.Fatal(count, err)
++	}
++}
+diff --git a/backend/internal/importer/importer.go b/backend/internal/importer/importer.go
+index 0eb06f1..1e544c4 100644
+--- a/backend/internal/importer/importer.go
++++ b/backend/internal/importer/importer.go
+@@ -8,6 +8,7 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io"
++	"sort"
+ 	"strings"
+ 	"time"
+ 
+@@ -18,8 +19,15 @@ const maxInput = 10 << 20
+ 
+ // ParseJSON reads {"events":[{"id","title","url","kind","description","organizer","location",
+ // "topic","tags","startsAt","endsAt","deadline"}]} with RFC 3339 times.
++// Optional lifecycle observations bind to one source. An explicit withdrawal
++// without an event becomes a command, never an empty activity.
+ func ParseJSON(r io.Reader) ([]service.RawEvent, error) {
+ 	var feed struct {
++		Lifecycle *struct {
++			Source       string
++			Observations map[string]service.Observation
++		}
++
+ 		Events []struct {
+ 			ID          string     `json:"id"`
+ 			Title       string     `json:"title"`
+@@ -35,7 +43,11 @@ func ParseJSON(r io.Reader) ([]service.RawEvent, error) {
+ 			Deadline    *time.Time `json:"deadline"`
+ 		} `json:"events"`
+ 	}
+-	if err := json.NewDecoder(io.LimitReader(r, maxInput)).Decode(&feed); err != nil {
++	data, err := io.ReadAll(io.LimitReader(r, maxInput+1))
++	if err != nil || len(data) > maxInput {
++		return nil, errors.New("invalid or oversized JSON feed")
++	}
++	if err := json.Unmarshal(data, &feed); err != nil {
+ 		return nil, fmt.Errorf("read JSON feed: %w", err)
+ 	}
+ 	events := make([]service.RawEvent, len(feed.Events))
+@@ -46,6 +58,35 @@ func ParseJSON(r io.Reader) ([]service.RawEvent, error) {
+ 			StartsAt: e.StartsAt, EndsAt: e.EndsAt, Deadline: e.Deadline,
+ 		}
+ 	}
++	if l := feed.Lifecycle; l != nil {
++		if l.Source == "" || l.Observations == nil {
++			return nil, errors.New("invalid lifecycle")
++		}
++		for i := range events {
++			id := strings.TrimSpace(events[i].ExternalID)
++			o, ok := l.Observations[id]
++			if !ok && events[i].Kind != "" && events[i].Kind != "internship" {
++				continue
++			}
++			if !ok || o.Reason != "" {
++				return nil, fmt.Errorf("missing or conflicting observation for %q", id)
++			}
++			events[i].Observation, events[i].ObservationSource = &o, l.Source
++			delete(l.Observations, id)
++		}
++		var ids []string
++		for id, o := range l.Observations {
++			if o.Reason == "" || id != strings.TrimSpace(id) || id == "" {
++				return nil, fmt.Errorf("orphan observation %q", id)
++			}
++			ids = append(ids, id)
++		}
++		sort.Strings(ids)
++		for _, id := range ids {
++			o := l.Observations[id]
++			events = append(events, service.RawEvent{ExternalID: id, Kind: "internship", Observation: &o, ObservationSource: l.Source})
++		}
++	}
+ 	return events, nil
+ }
+ 
+diff --git a/backend/internal/importer/importer_test.go b/backend/internal/importer/importer_test.go
+index 1d327cb..ed7fb35 100644
+--- a/backend/internal/importer/importer_test.go
++++ b/backend/internal/importer/importer_test.go
+@@ -63,3 +63,16 @@ func TestParseJSON(t *testing.T) {
+ 		t.Fatal("bad time must fail")
+ 	}
+ }
++
++func TestLifecycleEnvelope(t *testing.T) {
++	for _, raw := range []string{
++		`{"events":[],"lifecycle":{"source":"a","observations":{"job":{}}}}`,
++		`{"events":[{"id":"job","kind":"internship"}],"lifecycle":{"source":"a","observations":{"job":{"reason":"closed"}}}}`,
++		`{"events":[{"id":"job","kind":"internship"}],"lifecycle":{"source":"a","observations":{}}}`,
++		`{"events":[]} trailing`,
++	} {
++		if _, err := ParseJSON(strings.NewReader(raw)); err == nil {
++			t.Fatal(raw)
++		}
++	}
++}
+diff --git a/backend/internal/repository/postgres/catalog.go b/backend/internal/repository/postgres/catalog.go
+index ba88f32..fac7053 100644
+--- a/backend/internal/repository/postgres/catalog.go
++++ b/backend/internal/repository/postgres/catalog.go
+@@ -46,6 +46,7 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
+ 		SELECT a.id, a.kind, a.title, a.description, a.level, a.topic, a.audience,
+ 		       a.tags, a.eyebrow, a.series, a.poster_number, a.art, a.color, a.organizer,
+ 		       a.external, a.external_url, a.source_name, a.club_id, a.deadline_at,
++               to_char(l.deadline_on,'YYYY-MM-DD'), to_char(l.starts_on,'YYYY-MM-DD'),
+ 		       a.team_size, a.format, a.start_label, a.is_demo, a.hidden_in_catalog,
+ 		       c.id, c.title, CASE WHEN c.id IS NOT NULL THEN a.lesson_number END,
+ 		       COALESCE(schedule.sessions, '[]'::jsonb),
+@@ -54,6 +55,8 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
+ 		       CASE WHEN a.course_id IS NULL THEN r.created_at ELSE e.created_at END,
+ 		       saved.user_id IS NOT NULL, COALESCE(seats.used, 0)
+ 		FROM activities a
++        LEFT JOIN external_imports x ON x.activity_id=a.id
++        LEFT JOIN internship_lifecycle l ON l.source=x.source AND l.external_id=x.external_id
+ 		LEFT JOIN courses c ON c.id = a.course_id AND c.published_at <= $1 AND c.is_demo = a.is_demo
+ 		LEFT JOIN registrations r ON r.activity_id = a.id AND r.user_id = $5
+ 		LEFT JOIN saved_activities saved ON saved.activity_id = a.id AND saved.user_id = $5
+@@ -68,7 +71,7 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
+ 		    ) ORDER BY starts_at, id) AS sessions
+ 		    FROM activity_sessions WHERE activity_id = a.id
+ 		) schedule ON true
+-		WHERE a.published_at <= $1 AND ($2 = '' OR a.id = $2) AND ($3 = '' OR a.club_id = $3)
++		WHERE a.published_at <= $1 AND internship_visible(l,$1) AND ($2 = '' OR a.id = $2) AND ($3 = '' OR a.club_id = $3)
+ 		    AND ($4 = '' OR c.id = $4) AND (NOT $6 OR e.user_id IS NOT NULL)
+ 	`, now, filter.id, filter.clubID, filter.courseID, viewerID, filter.enrolledOnly)
+ 	if err != nil {
+@@ -83,7 +86,7 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
+ 		a := &record.Activity
+ 		err := row.Scan(&a.ID, &a.Kind, &a.Title, &a.Description, &a.Level, &a.Topic, &a.Audience,
+ 			&a.Tags, &a.Eyebrow, &a.Series, &a.Number, &a.Art, &a.Color, &a.Organizer,
+-			&a.External, &a.ExternalURL, &a.SourceName, &a.ClubID, &a.Deadline,
++			&a.External, &a.ExternalURL, &a.SourceName, &a.ClubID, &a.Deadline, &a.DeadlineOn, &a.StartsOn,
+ 			&a.TeamSize, &a.Format, &a.StartLabel, &a.IsDemo, &record.Hidden,
+ 			&a.CourseID, &courseTitle, &a.LessonNumber, &sessions,
+ 			&record.Rules.Enabled, &record.Rules.CourseLesson, &record.Rules.Capacity,
+diff --git a/backend/internal/repository/postgres/external_import.go b/backend/internal/repository/postgres/external_import.go
+index 85dc264..732c2ea 100644
+--- a/backend/internal/repository/postgres/external_import.go
++++ b/backend/internal/repository/postgres/external_import.go
+@@ -37,21 +37,33 @@ func (r *ExternalImportRepository) SaveExternalEvent(ctx context.Context, e serv
+ 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", e.Source+"\n"+e.ExternalID); err != nil {
+ 			return err
+ 		}
+-		var activityID, hash string
++		var activityID, hash, kind string
+ 		err := tx.QueryRow(ctx, `
+-			SELECT activity_id, content_hash FROM external_imports WHERE source = $1 AND external_id = $2
+-		`, e.Source, e.ExternalID).Scan(&activityID, &hash)
+-		switch {
+-		case errors.Is(err, pgx.ErrNoRows):
+-			duplicate, err := hasDuplicate(ctx, tx, e)
+-			if err != nil || duplicate {
++			SELECT x.activity_id,x.content_hash,a.kind FROM external_imports x JOIN activities a ON a.id=x.activity_id WHERE x.source=$1 AND x.external_id=$2
++		`, e.Source, e.ExternalID).Scan(&activityID, &hash, &kind)
++		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
++			return err
++		}
++		if err == nil && (kind == "internship") != (e.Kind == "internship") {
++			outcome = service.ImportRejected
++			return nil
++		}
++		if errors.Is(err, pgx.ErrNoRows) && e.Withdraw == "" {
++			duplicate, dupErr := hasDuplicate(ctx, tx, e)
++			if dupErr != nil || duplicate {
+ 				outcome = service.ImportDuplicate
+-				return err
++				return dupErr
+ 			}
++		}
++		result, syncErr := syncInternship(ctx, tx, e, now)
++		if syncErr != nil || result != "" {
++			outcome = result
++			return syncErr
++		}
++		switch {
++		case errors.Is(err, pgx.ErrNoRows):
+ 			outcome = service.ImportCreated
+ 			return createExternal(ctx, tx, e, publish, now)
+-		case err != nil:
+-			return err
+ 		case hash == e.Hash:
+ 			outcome = service.ImportUnchanged
+ 			if publish {
+@@ -123,7 +135,7 @@ func createExternal(ctx context.Context, tx pgx.Tx, e service.ExternalEvent, pub
+ 	return err
+ }
+ 
+-// updateExternal refreshes source fields. Publication is never withdrawn by an import.
++// updateExternal refreshes source fields after lifecycle checks.
+ func updateExternal(ctx context.Context, tx pgx.Tx, e service.ExternalEvent, publish bool, now time.Time) error {
+ 	_, err := tx.Exec(ctx, `
+ 		UPDATE activities SET kind = $2, title = $3, description = $4, eyebrow = $5, organizer = $6,
+diff --git a/backend/internal/repository/postgres/internship.go b/backend/internal/repository/postgres/internship.go
+new file mode 100644
+index 0000000..62ae17f
+--- /dev/null
++++ b/backend/internal/repository/postgres/internship.go
+@@ -0,0 +1,90 @@
++package postgres
++
++import (
++	"context"
++	"errors"
++	"time"
++
++	"github.com/Zusemar/coursesHack/backend/internal/service"
++	"github.com/jackc/pgx/v5"
++)
++
++// Called under the same per-source advisory lock as the activity write.
++// The lifecycle is intentionally independent of the content hash.
++func syncInternship(ctx context.Context, tx pgx.Tx, e service.ExternalEvent, now time.Time) (service.ImportOutcome, error) {
++	var seen, until *time.Time
++	var technical, visible bool
++	err := tx.QueryRow(ctx, `
++		SELECT seen_at,visible_until,technical,internship_visible(l,$3)
++		FROM internship_lifecycle l WHERE source=$1 AND external_id=$2 FOR UPDATE
++	`, e.Source, e.ExternalID, now).Scan(&seen, &until, &technical, &visible)
++	exists := err == nil
++	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
++		return "", err
++	}
++	if e.Kind != "internship" {
++		if exists {
++			return service.ImportRejected, nil
++		}
++		return "", nil
++	}
++	var stamp *time.Time
++	if !e.SeenAt.IsZero() {
++		stamp = &e.SeenAt
++	}
++	if seen != nil && (stamp == nil || stamp.Before(*seen)) {
++		return service.ImportRejected, nil
++	}
++	if e.Withdraw != "" {
++		_, err = tx.Exec(ctx, `
++		INSERT INTO internship_lifecycle(source,external_id,seen_at,reason,technical)
++		VALUES ($1,$2,$3,$4,false)
++		ON CONFLICT(source,external_id) DO UPDATE SET reason=excluded.reason,seen_at=excluded.seen_at
++	`, e.Source, e.ExternalID, stamp, e.Withdraw)
++		if err != nil {
++			return "", err
++		}
++		_, err = tx.Exec(ctx, `
++		UPDATE activities a SET published_at=NULL FROM external_imports x
++		WHERE x.source=$1 AND x.external_id=$2 AND a.id=x.activity_id AND a.external AND a.kind='internship' AND a.published_at IS NOT NULL
++	`, e.Source, e.ExternalID)
++		return service.ImportWithdrawn, err
++	}
++	if exists && !visible && (!e.Reopen || stamp == nil || (seen != nil && !stamp.After(*seen))) {
++		return service.ImportRejected, nil
++	}
++	ttl := e.StartsAt == nil && e.Deadline == nil && e.DeadlineOn == "" && e.StartsOn == ""
++	if exists && ttl {
++		if !technical {
++			return service.ImportRejected, nil
++		}
++		if until != nil && until.Before(*e.VisibleUntil) {
++			e.VisibleUntil = until
++		}
++	}
++	_, err = tx.Exec(ctx, `
++		INSERT INTO internship_lifecycle(source,external_id,seen_at,visible_until,deadline_on,starts_on,technical)
++		VALUES($1,$2,$3,$4,NULLIF($5,'')::date,NULLIF($6,'')::date,$7)
++		ON CONFLICT(source,external_id) DO UPDATE SET
++		seen_at=excluded.seen_at, visible_until=excluded.visible_until,
++		deadline_on=excluded.deadline_on, starts_on=excluded.starts_on,
++		technical=excluded.technical, reason=NULL
++	`, e.Source, e.ExternalID, stamp, e.VisibleUntil, e.DeadlineOn, e.StartsOn, ttl)
++	return "", err
++}
++
++// ExpireInternships is independent of network fetches. Take lifecycle row
++// locks before touching activities, in the same order as syncInternship.
++func (r *ExternalImportRepository) ExpireInternships(ctx context.Context, now time.Time) (int64, error) {
++	tag, err := r.pool.Exec(ctx, `
++		WITH expired AS (
++		UPDATE internship_lifecycle l SET reason='expired'
++		WHERE reason IS NULL AND NOT internship_visible(l,$1)
++		RETURNING source,external_id
++		)
++		UPDATE activities a SET published_at=NULL
++		FROM expired e JOIN external_imports x USING(source,external_id)
++		WHERE a.id=x.activity_id AND a.external AND a.kind='internship' AND a.published_at IS NOT NULL
++	`, now)
++	return tag.RowsAffected(), catalogError("expire internships", err)
++}
+diff --git a/backend/internal/repository/postgres/participation.go b/backend/internal/repository/postgres/participation.go
+index 737b1cb..bb0cabe 100644
+--- a/backend/internal/repository/postgres/participation.go
++++ b/backend/internal/repository/postgres/participation.go
+@@ -102,7 +102,12 @@ func withPublishedActivityLock(ctx context.Context, db *pgxpool.Pool, id string,
+ 		var rules domain.DirectRegistrationRules
+ 		err := tx.QueryRow(ctx, `
+ 			SELECT published_at, external, registration_enabled, course_id IS NOT NULL, deadline_at, capacity
+-			FROM activities WHERE id = $1 FOR NO KEY UPDATE
++			FROM activities a
++            WHERE a.id=$1 AND NOT EXISTS (
++                SELECT 1 FROM external_imports x
++                JOIN internship_lifecycle l USING(source,external_id)
++                WHERE x.activity_id=a.id AND NOT internship_visible(l,now())
++            ) FOR NO KEY UPDATE
+ 		`, id).Scan(&published, &rules.External, &rules.Enabled, &rules.CourseLesson, &rules.Deadline, &rules.Capacity)
+ 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (published == nil || published.After(time.Now()))) {
+ 			return domain.ErrResourceNotFound
+diff --git a/backend/internal/service/external_import.go b/backend/internal/service/external_import.go
+index dc6c5d3..602dd88 100644
+--- a/backend/internal/service/external_import.go
++++ b/backend/internal/service/external_import.go
+@@ -13,45 +13,53 @@ import (
+ 	"unicode/utf8"
+ )
+ 
+-// External import turns events from an allowed source into external catalog cards. Nothing is
+-// invented: an event without a title, an HTTPS link to the original or a date is rejected.
++// External import turns events from an allowed source into external catalog cards. Only internships may omit exact dates.
+ 
+ // RawEvent is one event as read from a source file, before validation.
+ type RawEvent struct {
+-	ExternalID  string
+-	Title       string
+-	URL         string
+-	Kind        string // hackathon, meetup or internship; empty means the import default
+-	Description string
+-	Organizer   string
+-	Location    string
+-	Topic       string
+-	Tags        []string
+-	StartsAt    *time.Time
+-	EndsAt      *time.Time
+-	Deadline    *time.Time
++	Observation       *Observation
++	ObservationSource string
++	ExternalID        string
++	Title             string
++	URL               string
++	Kind              string // hackathon, meetup or internship; empty means the import default
++	Description       string
++	Organizer         string
++	Location          string
++	Topic             string
++	Tags              []string
++	StartsAt          *time.Time
++	EndsAt            *time.Time
++	Deadline          *time.Time
+ }
+ 
+ // ExternalEvent is a validated event ready to be stored as an external activity.
+ type ExternalEvent struct {
+-	Source      string
+-	ExternalID  string
+-	ActivityID  string
+-	Kind        string
+-	Title       string
+-	URL         string
+-	Description string
+-	Organizer   string
+-	Location    *string
+-	Topic       *string
+-	Tags        []string
+-	StartsAt    *time.Time
+-	EndsAt      *time.Time
+-	Deadline    *time.Time
+-	Hash        string
++	SeenAt       time.Time
++	VisibleUntil *time.Time
++	DeadlineOn   string
++	StartsOn     string
++	Withdraw     string
++	Reopen       bool
++	Source       string
++	ExternalID   string
++	ActivityID   string
++	Kind         string
++	Title        string
++	URL          string
++	Description  string
++	Organizer    string
++	Location     *string
++	Topic        *string
++	Tags         []string
++	StartsAt     *time.Time
++	EndsAt       *time.Time
++	Deadline     *time.Time
++	Hash         string
+ }
+ 
+ type ImportOptions struct {
++	ReopenID    string // single explicitly reviewed new intake
+ 	Source      string
+ 	DefaultKind string
+ 	Publish     bool // false keeps new cards unpublished until reviewed
+@@ -61,6 +69,7 @@ type ImportOptions struct {
+ type ImportOutcome string
+ 
+ const (
++	ImportWithdrawn ImportOutcome = "withdrawn"
+ 	ImportCreated   ImportOutcome = "created"
+ 	ImportUpdated   ImportOutcome = "updated"
+ 	ImportUnchanged ImportOutcome = "unchanged"
+@@ -102,6 +111,9 @@ func (i *ExternalImporter) Import(ctx context.Context, events []RawEvent, option
+ 	if !slices.Contains(importKinds, options.DefaultKind) {
+ 		return nil, fmt.Errorf("%w: kind must be hackathon, meetup or internship", ErrInvalidImport)
+ 	}
++	if options.ReopenID != "" && (!options.Publish || len(events) != 1 || events[0].ExternalID != options.ReopenID) {
++		return nil, fmt.Errorf("%w: reopening requires -publish and a single matching ID", ErrInvalidImport)
++	}
+ 	results := make([]ImportResult, 0, len(events))
+ 	seen := map[string]bool{}
+ 	for _, raw := range events {
+@@ -119,11 +131,21 @@ func (i *ExternalImporter) Import(ctx context.Context, events []RawEvent, option
+ 			continue
+ 		}
+ 		seen[event.ExternalID] = true
++		if options.ReopenID != "" {
++			dated := event.Deadline != nil || event.DeadlineOn != "" || event.StartsAt != nil || event.StartsOn != ""
++			if event.SeenAt.IsZero() || event.Withdraw != "" || !dated {
++				return nil, fmt.Errorf("%w: reopening requires an observed, dated internship", ErrInvalidImport)
++			}
++			event.Reopen = true
++		}
+ 		outcome, err := i.repository.SaveExternalEvent(ctx, event, options.Publish, options.Now)
+ 		if err != nil {
+ 			return results, err
+ 		}
+ 		result.Outcome = outcome
++		if outcome == ImportRejected {
++			result.Reason = "устаревшее наблюдение или блокировка публикации"
++		}
+ 		results = append(results, result)
+ 	}
+ 	return results, nil
+@@ -153,15 +175,8 @@ func NormalizeExternalEvent(raw RawEvent, source, defaultKind string, now time.T
+ 	if utf8.RuneCountInString(event.Description) > 4000 {
+ 		event.Description = string([]rune(event.Description)[:3999]) + "…"
+ 	}
+-	switch {
+-	case event.ExternalID == "" || utf8.RuneCountInString(event.ExternalID) > 500:
++	if event.ExternalID == "" || utf8.RuneCountInString(event.ExternalID) > 500 {
+ 		return ExternalEvent{}, errors.New("нет ID события в источнике")
+-	case event.Title == "":
+-		return ExternalEvent{}, errors.New("нет названия")
+-	case !validHTTPS(event.URL):
+-		return ExternalEvent{}, errors.New("нет HTTPS-ссылки на оригинал")
+-	case event.StartsAt == nil && event.Deadline == nil:
+-		return ExternalEvent{}, errors.New("нет даты начала и дедлайна")
+ 	}
+ 	if event.Kind == "" {
+ 		event.Kind = defaultKind
+@@ -169,6 +184,23 @@ func NormalizeExternalEvent(raw RawEvent, source, defaultKind string, now time.T
+ 	if !slices.Contains(importKinds, event.Kind) {
+ 		return ExternalEvent{}, fmt.Errorf("неизвестный формат %q", event.Kind)
+ 	}
++	id := sha256.Sum256([]byte(source + "\x00" + event.ExternalID))
++	event.ActivityID = "ext-" + hex.EncodeToString(id[:6])
++
++	if err := event.applyObservation(raw, now); err != nil {
++		return ExternalEvent{}, err
++	}
++	if event.Withdraw != "" {
++		return event, nil
++	}
++	switch {
++	case event.Title == "":
++		return ExternalEvent{}, errors.New("нет названия")
++	case !validHTTPS(event.URL):
++		return ExternalEvent{}, errors.New("нет HTTPS-ссылки на оригинал")
++	case event.Kind != "internship" && event.StartsAt == nil && event.Deadline == nil:
++		return ExternalEvent{}, errors.New("нет даты начала и дедлайна")
++	}
+ 	if event.StartsAt != nil {
+ 		if event.EndsAt == nil || !event.EndsAt.After(*event.StartsAt) {
+ 			// The source did not say when it ends. Store a minimal valid session, not a guess:
+@@ -179,7 +211,7 @@ func NormalizeExternalEvent(raw RawEvent, source, defaultKind string, now time.T
+ 		if !event.EndsAt.After(now) && (event.Deadline == nil || !event.Deadline.After(now)) {
+ 			return ExternalEvent{}, errors.New("событие уже прошло")
+ 		}
+-	} else if !event.Deadline.After(now) {
++	} else if event.Deadline != nil && !event.Deadline.After(now) {
+ 		return ExternalEvent{}, errors.New("дедлайн уже прошёл")
+ 	}
+ 	if event.Organizer == "" {
+@@ -200,13 +232,14 @@ func NormalizeExternalEvent(raw RawEvent, source, defaultKind string, now time.T
+ 		event.Tags = []string{}
+ 	}
+ 
+-	id := sha256.Sum256([]byte(source + "\x00" + event.ExternalID))
+-	event.ActivityID = "ext-" + hex.EncodeToString(id[:6])
+ 	content := sha256.New()
+ 	for _, part := range []string{event.Kind, event.Title, event.URL, event.Description, event.Organizer, value(event.Location),
+ 		value(event.Topic), strings.Join(event.Tags, ","), timeKey(event.StartsAt), timeKey(event.EndsAt), timeKey(event.Deadline)} {
+ 		content.Write([]byte(part + "\x00"))
+ 	}
++	if event.DeadlineOn != "" || event.StartsOn != "" {
++		content.Write([]byte(event.DeadlineOn + "\x00" + event.StartsOn))
++	}
+ 	event.Hash = hex.EncodeToString(content.Sum(nil))
+ 	return event, nil
+ }
+diff --git a/backend/internal/service/external_import_test.go b/backend/internal/service/external_import_test.go
+index 4161ee1..38cc16e 100644
+--- a/backend/internal/service/external_import_test.go
++++ b/backend/internal/service/external_import_test.go
+@@ -56,3 +56,44 @@ func TestNormalizeExternalEvent(t *testing.T) {
+ 		t.Fatalf("deadline-only internship: %+v, %v", e, err)
+ 	}
+ }
++
++func TestInternshipObservation(t *testing.T) {
++	now := time.Date(2026, 12, 12, 13, 0, 0, 0, time.UTC)
++	r := RawEvent{ExternalID: "id", Title: "Go", URL: "https://example.org/jobs"}
++	check := func(want bool) ExternalEvent {
++		t.Helper()
++		e, err := NormalizeExternalEvent(r, "jobs", "internship", now)
++		if (err == nil) != want {
++			t.Fatalf("%+v %v", e, err)
++		}
++		return e
++	}
++	e := check(true)
++	if e.Deadline != nil || e.StartsAt != nil || e.VisibleUntil == nil || !e.VisibleUntil.Equal(now.Add(internshipWindow)) {
++		t.Fatal(e)
++	}
++	r.Observation = &Observation{LastSeenAt: now, DeadlineOn: "2026-12-12"}
++	check(false)
++	r.ObservationSource = "jobs"
++	e = check(true)
++	if e.DeadlineOn != "2026-12-12" || e.Deadline != nil || e.VisibleUntil != nil {
++		t.Fatal(e)
++	}
++	r.Observation.DeadlineOn = "2026-12-11"
++	check(false)
++	r.Observation.DeadlineOn = "2026-02-30"
++	check(false)
++	r.Observation.DeadlineOn = ""
++	check(false)
++	past, future := now.Add(-time.Hour), now.Add(time.Hour)
++	r.StartsAt, r.Deadline = &future, &past
++	check(false)
++	r.Deadline = &future
++	check(true)
++	r.Observation.ExpiresAt = &future
++	check(false)
++	r.Observation = nil
++	r.StartsAt, r.Deadline = nil, nil
++	r.Kind = "meetup"
++	check(false)
++}
+diff --git a/backend/internal/service/internship.go b/backend/internal/service/internship.go
+new file mode 100644
+index 0000000..6683c95
+--- /dev/null
++++ b/backend/internal/service/internship.go
+@@ -0,0 +1,97 @@
++package service
++
++import (
++	"errors"
++	"fmt"
++	"slices"
++	"time"
++)
++
++// Observation is optional source evidence. Calendar days are not instants.
++type Observation struct {
++	LastSeenAt time.Time  `json:"lastSeenAt"`
++	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
++	DeadlineOn string     `json:"deadlineOn,omitempty"`
++	StartsOn   string     `json:"startsOn,omitempty"`
++	Reason     string     `json:"reason,omitempty"`
++}
++
++const internshipWindow = 14 * 24 * time.Hour
++
++func (e *ExternalEvent) applyObservation(raw RawEvent, now time.Time) error {
++	if raw.Observation != nil {
++		if raw.ObservationSource != e.Source || e.Kind != "internship" {
++			return errors.New("источник или тип наблюдения не совпадает")
++		}
++		o := *raw.Observation
++		if o.LastSeenAt.IsZero() || o.LastSeenAt.After(now) {
++			return errors.New("некорректное время наблюдения")
++		}
++		e.SeenAt = o.LastSeenAt.UTC().Truncate(time.Microsecond)
++		if o.Reason != "" {
++			if !slices.Contains([]string{"closed", "removed", "archived", "preregistration", "past_deadline", "past_event", "ttl_expired"}, o.Reason) || raw.Title != "" || raw.URL != "" {
++				return errors.New("некорректное снятие")
++			}
++			e.Withdraw = o.Reason
++			return nil
++		}
++		for _, day := range []string{o.DeadlineOn, o.StartsOn} {
++			if day != "" {
++				if _, err := time.Parse(time.DateOnly, day); err != nil {
++					return fmt.Errorf("некорректная календарная дата %q", day)
++				}
++			}
++		}
++		if (o.DeadlineOn != "" && e.Deadline != nil) || (o.StartsOn != "" && e.StartsAt != nil) {
++			return errors.New("две точности одной даты")
++		}
++		e.DeadlineOn, e.StartsOn = o.DeadlineOn, o.StartsOn
++		if o.ExpiresAt != nil {
++			if e.Deadline != nil || e.StartsAt != nil || e.DeadlineOn != "" || e.StartsOn != "" || o.ExpiresAt.After(o.LastSeenAt.Add(internshipWindow)) {
++				return errors.New("некорректный технический срок")
++			}
++			e.VisibleUntil = o.ExpiresAt
++		}
++	}
++	if e.Kind != "internship" {
++		return nil
++	}
++	switch {
++	case e.Deadline != nil:
++		e.VisibleUntil = e.Deadline
++	case e.DeadlineOn != "":
++	case e.StartsAt != nil:
++		e.VisibleUntil = e.StartsAt
++		if e.EndsAt != nil && e.EndsAt.After(*e.StartsAt) {
++			e.VisibleUntil = e.EndsAt
++		}
++	case e.StartsOn != "":
++	case e.VisibleUntil == nil:
++		if raw.Observation != nil {
++			return errors.New("нет срока наблюдения")
++		}
++		// Legacy file: first successful import starts a single non-renewable window.
++		until := now.Add(internshipWindow)
++		e.VisibleUntil = &until
++	}
++	if e.EndsAt != nil && e.StartsAt == nil && e.Deadline == nil && e.DeadlineOn == "" && (e.VisibleUntil == nil || e.EndsAt.Before(*e.VisibleUntil)) {
++		e.VisibleUntil = e.EndsAt
++	}
++	if e.VisibleUntil != nil && !e.VisibleUntil.After(now) {
++		return errors.New("срок стажировки истёк")
++	}
++	day := e.DeadlineOn
++	if day == "" && e.Deadline == nil {
++		day = e.StartsOn
++	}
++	if day != "" {
++		zone, err := time.LoadLocation("Europe/Moscow")
++		if err != nil {
++			return err
++		}
++		if day < now.In(zone).Format(time.DateOnly) {
++			return errors.New("календарный срок истёк")
++		}
++	}
++	return nil
++}
+diff --git a/backend/main.go b/backend/main.go
+index 7161a21..5898316 100644
+--- a/backend/main.go
++++ b/backend/main.go
+@@ -32,7 +32,7 @@ func main() {
+ 	}
+ }
+ 
+-const usage = "usage: itam-api [migrate|seed-catalog|notify-preview|notify-once|import-events -source NAME FILE]"
++const usage = "usage: itam-api [expire-internships|migrate|seed-catalog|notify-preview|notify-once|import-events -source NAME FILE]"
+ 
+ func run(ctx context.Context, args []string) error {
+ 	command := ""
+@@ -43,7 +43,7 @@ func run(ctx context.Context, args []string) error {
+ 	case command == "import-events":
+ 	case len(args) > 1:
+ 		return errors.New(usage)
+-	case command == "", command == "migrate", command == "seed-catalog", command == "notify-preview", command == "notify-once":
++	case command == "expire-internships", command == "", command == "migrate", command == "seed-catalog", command == "notify-preview", command == "notify-once":
+ 	default:
+ 		return errors.New(usage)
+ 	}
+@@ -53,6 +53,17 @@ func run(ctx context.Context, args []string) error {
+ 		return err
+ 	}
+ 	switch command {
++	case "expire-internships":
++		pool, err := pgxpool.NewWithConfig(ctx, cfg.Database)
++		if err != nil {
++			return err
++		}
++		defer pool.Close()
++		n, err := postgres.NewExternalImportRepository(pool).ExpireInternships(ctx, time.Now())
++		if err == nil {
++			fmt.Printf("unpublished %d internships\n", n)
++		}
++		return err
+ 	case "migrate":
+ 		return migrations.Up(ctx, cfg.Database.ConnConfig)
+ 	case "seed-catalog":
+@@ -133,10 +144,14 @@ func runImport(ctx context.Context, cfg config.Config, args []string) error {
+ 	source := flags.String("source", "", "source name shown on the card, required")
+ 	format := flags.String("format", "", "ics or json; by default from the file extension")
+ 	kind := flags.String("kind", "meetup", "default kind: hackathon, meetup or internship")
++	reopen := flags.String("reopen-id", "", "explicitly approve one newer dated intake with -publish")
+ 	publish := flags.Bool("publish", false, "publish new cards immediately")
+ 	if err := flags.Parse(args); err != nil {
+ 		return err
+ 	}
++	if *reopen != "" && !*publish {
++		return errors.New("-reopen-id requires -publish")
++	}
+ 	if flags.NArg() != 1 || *source == "" {
+ 		return errors.New("usage: itam-api import-events -source NAME [-format ics|json] [-kind meetup] [-publish] FILE")
+ 	}
+@@ -168,7 +183,7 @@ func runImport(ctx context.Context, cfg config.Config, args []string) error {
+ 	}
+ 	defer pool.Close()
+ 	results, err := service.NewExternalImporter(postgres.NewExternalImportRepository(pool)).Import(ctx, events, service.ImportOptions{
+-		Source: *source, DefaultKind: *kind, Publish: *publish, Now: time.Now(),
++		ReopenID: *reopen, Source: *source, DefaultKind: *kind, Publish: *publish, Now: time.Now(),
+ 	})
+ 	counts := map[service.ImportOutcome]int{}
+ 	for _, r := range results {
+@@ -179,9 +194,9 @@ func runImport(ctx context.Context, cfg config.Config, args []string) error {
+ 		}
+ 		fmt.Println(line)
+ 	}
+-	fmt.Printf("created %d, updated %d, unchanged %d, duplicates %d, rejected %d\n",
++	fmt.Printf("created %d, updated %d, unchanged %d, duplicates %d, rejected %d, withdrawn %d\n",
+ 		counts[service.ImportCreated], counts[service.ImportUpdated], counts[service.ImportUnchanged],
+-		counts[service.ImportDuplicate], counts[service.ImportRejected])
++		counts[service.ImportDuplicate], counts[service.ImportRejected], counts[service.ImportWithdrawn])
+ 	if !*publish && counts[service.ImportCreated] > 0 {
+ 		fmt.Println("new cards are unpublished; rerun with -publish after review")
+ 	}
+diff --git a/backend/migrations/00012_internship_lifecycle.sql b/backend/migrations/00012_internship_lifecycle.sql
+new file mode 100644
+index 0000000..bbcd744
+--- /dev/null
++++ b/backend/migrations/00012_internship_lifecycle.sql
+@@ -0,0 +1,31 @@
++-- +goose Up
++-- A withdrawal may arrive before the first approved card. Keep its key even
++-- without an activity so that replaying an older file cannot publish it.
++CREATE TABLE internship_lifecycle (
++    source text NOT NULL,
++    external_id text NOT NULL,
++    seen_at timestamptz,
++    visible_until timestamptz,
++    deadline_on date,
++    starts_on date,
++    reason text,
++    technical boolean NOT NULL,
++    PRIMARY KEY (source, external_id),
++    CHECK (reason IS NOT NULL OR visible_until IS NOT NULL OR deadline_on IS NOT NULL OR starts_on IS NOT NULL)
++);
++
++-- Calendar days are compared in the catalog's civil calendar. No instant is
++-- attached to an employer's day. A missing row denotes a legacy activity.
++-- +goose StatementBegin
++CREATE FUNCTION internship_visible(l internship_lifecycle, at_time timestamptz)
++RETURNS boolean LANGUAGE SQL STABLE AS $$
++    SELECT l.reason IS NULL
++       AND (l.visible_until IS NULL OR l.visible_until > at_time)
++       AND coalesce(l.deadline_on, CASE WHEN l.visible_until IS NULL THEN l.starts_on END,
++                    'infinity'::date) >= (at_time AT TIME ZONE 'Europe/Moscow')::date;
++$$;
++-- +goose StatementEnd
++
++-- +goose Down
++DROP FUNCTION internship_visible(internship_lifecycle, timestamptz);
++DROP TABLE internship_lifecycle;

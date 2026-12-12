@@ -1,0 +1,69 @@
+{
+  "lifecycle": {
+    "source": "futuretoday",
+    "observations": {
+      "9c491b05-3751-439d-b523-be25911a8091": {
+        "lastSeenAt": "2026-12-13T00:11:42.139163+03:00",
+        "deadlineOn": "2026-12-31"
+      },
+      "9c8d5fe7-e967-43b8-86b5-fa523b0e55ad": {
+        "lastSeenAt": "2026-12-13T00:11:42.139163+03:00",
+        "deadlineOn": "2026-12-31"
+      },
+      "9cb5a95f-c832-41e3-8aa3-7f3aec2601cc": {
+        "lastSeenAt": "2026-12-13T00:11:42.139163+03:00",
+        "deadlineOn": "2026-12-31"
+      },
+      "a0830ef2-5b17-450d-8722-c4de26034f39": {
+        "lastSeenAt": "2026-12-13T00:11:42.139163+03:00",
+        "deadlineOn": "2026-12-31"
+      },
+      "a0a76883-35ea-4331-a0be-a75726daf5c4": {
+        "lastSeenAt": "2026-12-13T00:11:42.139163+03:00",
+        "deadlineOn": "2027-01-31"
+      }
+    }
+  },
+  "events": [
+    {
+      "id": "9c491b05-3751-439d-b523-be25911a8091",
+      "title": "IT стажировка в Яндексе",
+      "url": "https://it.fut.ru/internship/yandex/yaintern",
+      "kind": "internship",
+      "description": "По данным FutureToday, приём заявок до 2026-12-31. Уточните сроки по выбранному направлению у организатора.",
+      "organizer": "Яндекс"
+    },
+    {
+      "id": "9c8d5fe7-e967-43b8-86b5-fa523b0e55ad",
+      "title": "Оплачиваемая стажировка в Сбере",
+      "url": "https://it.fut.ru/internship/sber/sber-it",
+      "kind": "internship",
+      "description": "По данным FutureToday, приём заявок до 2026-12-31. Уточните сроки по выбранному направлению у организатора.",
+      "organizer": "Сбер"
+    },
+    {
+      "id": "9cb5a95f-c832-41e3-8aa3-7f3aec2601cc",
+      "title": "МТС Старт",
+      "url": "https://it.fut.ru/internship/mts/mts-start-it",
+      "kind": "internship",
+      "description": "По данным FutureToday, приём заявок до 2026-12-31. Уточните сроки по выбранному направлению у организатора.",
+      "organizer": "МТС"
+    },
+    {
+      "id": "a0830ef2-5b17-450d-8722-c4de26034f39",
+      "title": "MidSprint",
+      "url": "https://it.fut.ru/internship/vk/midsprint",
+      "kind": "internship",
+      "description": "По данным FutureToday, приём заявок до 2026-12-31. Уточните сроки по выбранному направлению у организатора.",
+      "organizer": "VK"
+    },
+    {
+      "id": "a0a76883-35ea-4331-a0be-a75726daf5c4",
+      "title": "Т-Старт",
+      "url": "https://it.fut.ru/internship/t-bank/t-start",
+      "kind": "internship",
+      "description": "По данным FutureToday, приём заявок до 2027-01-31. Уточните сроки по выбранному направлению у организатора.",
+      "organizer": "Т-Банк"
+    }
+  ]
+}
