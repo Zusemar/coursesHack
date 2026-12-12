@@ -275,7 +275,7 @@ func (r *activityRecord) prepare(now time.Time) {
 			latest = session
 		}
 	}
-	r.RegistrationState = r.rules.state(now, futureSession, r.SeatsLeft)
+	r.RegistrationState = r.rules.State(now, futureSession, r.SeatsLeft)
 	r.Session = nearest
 	if r.Session == nil {
 		r.Session = latest

@@ -11,62 +11,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var (
-	ErrExternal             = errors.New("external activity")
-	ErrRegistrationDisabled = errors.New("direct registration disabled")
-	ErrRegistrationClosed   = errors.New("registration closed")
-	ErrRegistrationFull     = errors.New("registration full")
-	ErrEnrollmentClosed     = errors.New("enrollment closed")
-)
-
-type registrationRules struct {
-	external, enabled, courseLesson bool
-	deadline                        *time.Time
-	capacity                        *int
-}
-
-func (r registrationRules) seatsLeft(registered int) *int {
-	if r.capacity == nil || r.external || r.courseLesson {
-		return nil
-	}
-	left := max(0, *r.capacity-registered)
-	return &left
-}
-
-func (r registrationRules) unavailable(now time.Time, futureSession bool, seatsLeft *int) error {
-	switch {
-	case r.external:
-		return ErrExternal
-	case !r.enabled || r.courseLesson:
-		return ErrRegistrationDisabled
-	case !futureSession || (r.deadline != nil && !r.deadline.After(now)):
-		return ErrRegistrationClosed
-	case seatsLeft != nil && *seatsLeft == 0:
-		return ErrRegistrationFull
-	default:
-		return nil
-	}
-}
-
-func (r registrationRules) state(now time.Time, futureSession bool, seatsLeft *int) string {
-	switch r.unavailable(now, futureSession, seatsLeft) {
-	case ErrExternal:
-		return "external"
-	case ErrRegistrationDisabled:
-		return "disabled"
-	case ErrRegistrationClosed:
-		return "closed"
-	case ErrRegistrationFull:
-		return "full"
-	default:
-		return "open"
-	}
-}
+var ErrEnrollmentClosed = errors.New("enrollment closed")
 
 func (s *Store) Register(ctx context.Context, user auth.Identity, id string) (Registration, bool, error) {
 	registration := Registration{ActivityID: id, Status: "confirmed"}
 	created := false
-	err := s.withActivity(ctx, id, func(tx pgx.Tx, rules registrationRules) error {
+	err := s.withActivity(ctx, id, func(tx pgx.Tx, rules domain.DirectRegistrationRules) error {
 		err := tx.QueryRow(ctx, `
 			SELECT id::text, created_at FROM registrations
 			WHERE user_id = $1 AND activity_id = $2
@@ -91,7 +41,7 @@ func (s *Store) Register(ctx context.Context, user auth.Identity, id string) (Re
 			return err
 		}
 		now := time.Now()
-		if err := rules.unavailable(now, lastStart != nil && lastStart.After(now), rules.seatsLeft(registered)); err != nil {
+		if err := rules.CheckAvailability(now, lastStart != nil && lastStart.After(now), rules.SeatsLeft(registered)); err != nil {
 			return err
 		}
 		created = true
@@ -105,7 +55,7 @@ func (s *Store) Register(ctx context.Context, user auth.Identity, id string) (Re
 }
 
 func (s *Store) CancelRegistration(ctx context.Context, user auth.Identity, id string) error {
-	return s.withActivity(ctx, id, func(tx pgx.Tx, _ registrationRules) error {
+	return s.withActivity(ctx, id, func(tx pgx.Tx, _ domain.DirectRegistrationRules) error {
 		_, err := tx.Exec(ctx, "DELETE FROM registrations WHERE user_id = $1 AND activity_id = $2", user.ID, id)
 		return err
 	})
@@ -114,7 +64,7 @@ func (s *Store) CancelRegistration(ctx context.Context, user auth.Identity, id s
 func (s *Store) SaveActivity(ctx context.Context, user auth.Identity, id string) (SavedActivity, bool, error) {
 	saved := SavedActivity{ActivityID: id}
 	created := false
-	err := s.withActivity(ctx, id, func(tx pgx.Tx, _ registrationRules) error {
+	err := s.withActivity(ctx, id, func(tx pgx.Tx, _ domain.DirectRegistrationRules) error {
 		err := tx.QueryRow(ctx, `
 			SELECT saved_at FROM saved_activities WHERE user_id = $1 AND activity_id = $2
 		`, user.ID, id).Scan(&saved.SavedAt)
@@ -134,21 +84,21 @@ func (s *Store) SaveActivity(ctx context.Context, user auth.Identity, id string)
 }
 
 func (s *Store) RemoveSavedActivity(ctx context.Context, user auth.Identity, id string) error {
-	return s.withActivity(ctx, id, func(tx pgx.Tx, _ registrationRules) error {
+	return s.withActivity(ctx, id, func(tx pgx.Tx, _ domain.DirectRegistrationRules) error {
 		_, err := tx.Exec(ctx, "DELETE FROM saved_activities WHERE user_id = $1 AND activity_id = $2", user.ID, id)
 		return err
 	})
 }
 
 // Mutations for a card take the same row lock before reading or changing links.
-func (s *Store) withActivity(ctx context.Context, id string, change func(pgx.Tx, registrationRules) error) error {
+func (s *Store) withActivity(ctx context.Context, id string, change func(pgx.Tx, domain.DirectRegistrationRules) error) error {
 	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		var published *time.Time
-		var rules registrationRules
+		var rules domain.DirectRegistrationRules
 		err := tx.QueryRow(ctx, `
 			SELECT published_at, external, registration_enabled, course_id IS NOT NULL, deadline_at, capacity
 			FROM activities WHERE id = $1 FOR NO KEY UPDATE
-		`, id).Scan(&published, &rules.external, &rules.enabled, &rules.courseLesson, &rules.deadline, &rules.capacity)
+		`, id).Scan(&published, &rules.External, &rules.Enabled, &rules.CourseLesson, &rules.Deadline, &rules.Capacity)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (published == nil || published.After(time.Now()))) {
 			return ErrNotFound
 		}

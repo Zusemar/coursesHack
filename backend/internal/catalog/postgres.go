@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,7 +31,7 @@ func NewStore(db *pgxpool.Pool) *Store {
 type activityRecord struct {
 	ActivityDetail
 	hidden bool
-	rules  registrationRules
+	rules  domain.DirectRegistrationRules
 }
 
 type querier interface {
@@ -84,7 +85,7 @@ func readActivities(ctx context.Context, db querier, now time.Time, id, clubID, 
 			&a.External, &a.ExternalURL, &a.SourceName, &a.ClubID, &a.Deadline,
 			&a.TeamSize, &a.Format, &a.StartLabel, &a.IsDemo, &record.hidden,
 			&a.CourseID, &courseTitle, &a.LessonNumber, &record.Sessions,
-			&record.rules.enabled, &record.rules.courseLesson, &record.rules.capacity,
+			&record.rules.Enabled, &record.rules.CourseLesson, &record.rules.Capacity,
 			&registrationID, &registeredAt, &a.Viewer.Saved, &occupied)
 		if err != nil {
 			return activityRecord{}, err
@@ -99,8 +100,8 @@ func readActivities(ctx context.Context, db querier, now time.Time, id, clubID, 
 			}
 			a.Viewer.Registration = &registration
 		}
-		record.rules.external, record.rules.deadline = a.External, a.Deadline
-		a.SeatsLeft = record.rules.seatsLeft(occupied)
+		record.rules.External, record.rules.Deadline = a.External, a.Deadline
+		a.SeatsLeft = record.rules.SeatsLeft(occupied)
 		record.prepare(now)
 		return record, nil
 	})

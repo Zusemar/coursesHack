@@ -120,6 +120,13 @@ PROFILE_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 -v ./internal/httpapi
 
 Проверьте, что `TestPostgresProfile` и `TestPostgresOnboarding` отмечены `PASS`. Размещение кода профиля и границы транзакций описаны в [контексте проекта](docs/PROJECT_CONTEXT.md#архитектура-backend).
 
+Правила прямой записи проверяет `go test -count=1 ./internal/domain`. Для HTTP-проверок записи, планов, набора на курс и конкурентной регистрации запустите из `backend`:
+
+```sh
+REGISTRATION_TEST_DATABASE_URL="$DATABASE_URL" go test -race -count=1 -v ./internal/httpapi \
+  -run '^TestPostgresActivityActions$'
+```
+
 ```sh
 curl -fsS -G --data-urlencode 'q=дизайн' --data-urlencode 'scope=misis' http://127.0.0.1:8080/api/catalog
 curl -fsS 'http://127.0.0.1:8080/api/catalog?scope=external'

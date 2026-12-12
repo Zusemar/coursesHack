@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zusemar/coursesHack/backend/internal/auth"
 	"github.com/Zusemar/coursesHack/backend/internal/catalog"
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -116,13 +117,13 @@ func writeActivityActionError(w http.ResponseWriter, err error) {
 		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Некорректный параметр запроса")
 	case errors.Is(err, catalog.ErrNotFound):
 		writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "Карточка не найдена")
-	case errors.Is(err, catalog.ErrExternal):
+	case errors.Is(err, domain.ErrExternal):
 		writeAPIError(w, http.StatusConflict, "EXTERNAL", "Регистрация у организатора")
-	case errors.Is(err, catalog.ErrRegistrationClosed):
+	case errors.Is(err, domain.ErrRegistrationClosed):
 		writeAPIError(w, http.StatusConflict, "REGISTRATION_CLOSED", "Приём заявок закрыт")
-	case errors.Is(err, catalog.ErrRegistrationFull):
+	case errors.Is(err, domain.ErrRegistrationFull):
 		writeAPIError(w, http.StatusConflict, "REGISTRATION_FULL", "Свободных мест нет")
-	case errors.Is(err, catalog.ErrRegistrationDisabled):
+	case errors.Is(err, domain.ErrRegistrationDisabled):
 		writeAPIError(w, http.StatusConflict, "REGISTRATION_DISABLED", "Прямая запись недоступна")
 	case errors.Is(err, catalog.ErrEnrollmentClosed):
 		writeAPIError(w, http.StatusConflict, "CLOSED", "Набор на курс закрыт")
