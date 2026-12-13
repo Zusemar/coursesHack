@@ -1056,3 +1056,20 @@ dialog.sheet { background: var(--card); box-shadow: none; }
 .feature-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .feature-meta small { color: var(--muted); font-size: .8125rem; }
 .feature .hero-note { margin-top: 0; padding: 3px 10px; font-size: .75rem; }
+
+/* Подборка: подпись, по каким интересам она собрана. */
+.recs-note { margin: -4px 0 10px; color: var(--muted); font-size: .8125rem; line-height: 1.4; }
+.recs-note .link { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--accent-text, #b3aaf0); font: inherit; text-decoration: none; cursor: pointer; }
+
+/* Строка каталога, попавшая в рекомендации: причина над названием. */
+.rec-tag { display: flex; align-items: center; gap: 4px; margin-bottom: 2px; color: var(--accent-text, #b3aaf0); font-size: .75rem; line-height: 1.3; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rec-tag svg { flex: none; }
+
+/* «Скоро»: несколько крупных событий — карусель, одно — на всю ширину. */
+.features { display: grid; gap: 12px; }
+.features.many { display: flex; margin: 0 calc(-1 * var(--pad, 16px)); padding: 0 var(--pad, 16px); overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 var(--pad, 16px); scrollbar-width: none; }
+.features.many::-webkit-scrollbar { display: none; }
+.features.many .feature { flex: 0 0 86%; scroll-snap-align: start; }
+.feature-art { display: flex; flex-direction: column; justify-content: space-between; padding: 14px 16px; background: radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--tone) 70%, transparent) 0%, transparent 60%), linear-gradient(135deg, #1d1b22, #121114); }
+.feature-art span { align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.1); font-size: .75rem; font-weight: 600; }
+.feature-art b { font-size: 1.75rem; line-height: 1; letter-spacing: -.02em; }

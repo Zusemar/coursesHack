@@ -43,7 +43,7 @@ const ui = {
   catalogQuery: '',
   catalogType: '',
   catalogScope: '',
-  cal: { view: 'month', anchor: todayKey(), selected: todayKey(), showPublic: true },
+  cal: { view: 'month', anchor: todayKey(), selected: todayKey(), showPublic: false },
   statsPeriod: 'semester',
   onboarded: null,
   httpUser: null,
@@ -235,12 +235,19 @@ function recCard(rec) {
         <span class="pick-body">
           <strong>${esc(item.title)}</strong>
           <small>${itemMeta(item, { withTime: false })}</small>
+          ${item.viewer?.registration || item.viewer?.planned ? statusBadge(item) : ''}
           ${reason ? `<span class="pick-why">${esc(reason.text)}</span>` : ''}${demoMark(item)}
         </span>
       </a>
       <button class="pick-more" type="button" data-action="rec-menu" data-id="${esc(item.id)}" aria-label="Почему в подборке и настройки">${icons.more(20)}</button>
     </article>`;
 }
+
+// Интересы для подписи под подборкой; запоминаем, чтобы обновление подборки не теряло подпись.
+let recInterests = [];
+const recsNote = () => (recInterests.length
+  ? `<p class="recs-note">По интересам: ${esc(recInterests.slice(0, 4).join(', '))}${recInterests.length > 4 ? ' и др.' : ''} · <button class="link" type="button" data-action="interests">изменить</button></p>`
+  : `<p class="recs-note">По вашим посещениям и популярному в ITAM · <button class="link" type="button" data-action="interests">выбрать интересы</button></p>`);
 
 function recsBlock(recs, { title = 'Подобрали для вас' } = {}) {
   recCache.clear();
@@ -252,7 +259,7 @@ function recsBlock(recs, { title = 'Подобрали для вас' } = {}) {
         <button class="chip on" type="button" data-action="interests">Выбрать интересы</button><a class="more" href="#/catalog" data-tab>Открыть каталог</a>
       </div>`;
   }
-  return `${section(title)}
+  return `${section(title)}${recsNote()}
     <div class="picks" id="picks">${recs.map(recCard).join('')}</div>`;
 }
 
@@ -315,54 +322,41 @@ function openRecMenu(id) {
 
 // ---------- 01 / 08 Главная ----------
 
-async function renderHome(token) {
-  const home = await api.getHome();
-  if (token !== ui.token) return;
-  const { upcoming, featured, highlight } = home;
+// Карточка крупного события. Без своей картинки — обложка из вида события и дат в цвете события.
+function featureCard(item) {
+  const s = item.session;
+  const started = new Date(s.startsAt) <= new Date() && new Date() < new Date(s.endsAt);
+  const closes = item.deadline && new Date(item.deadline) > new Date() ? `Заявки до ${shortDate(item.deadline)}` : '';
+  const seats = item.byApplication ? `По заявке${item.seatsLeft ? ` · осталось ${item.seatsLeft}` : ''}` : '';
+  const note = item.viewer?.registration || item.viewer?.planned ? statusBadge(item)
+    : started ? '<span class="badge mint">Идёт сейчас</span>'
+      : closes || seats ? `<span class="hero-note">${esc(closes || seats)}</span>` : '';
+  const [kind] = (item.eyebrow ?? '').split(' / ');
+  const cover = item.cover
+    ? `<img class="feature-cover" src="${esc(item.cover)}" alt="">`
+    : `<span class="feature-cover feature-art ${esc(item.color ?? 'lavender')}" aria-hidden="true"><span>${esc(kind || 'Событие')}</span><b>${esc(dateSpan(s))}</b></span>`;
+  const when = isMultiDay(s) ? dateSpan(s) : `${capitalize(dayLabel(s.startsAt))}, ${time(s.startsAt)}`;
+  return `
+    <a class="feature" href="#/activity/${esc(item.id)}">
+      ${cover}
+      <span class="feature-body">
+        <strong class="feature-title">${esc(item.title)}</strong>
+        <span class="feature-meta"><small>${join([when, place(s, { short: true })])}</small>${note}</span>
+      </span>
+    </a>`;
+}
 
-  let hero = '';
-  // Как в ITAM.Bot: наверху — ближайшее актуальное событие ITAM, крупные бывают раз-два в месяц.
-  // Своё ближайшее занятие тогда показываем строкой ниже.
-  let nextLesson = '';
-  if (highlight?.session) {
-    const s = highlight.session;
-    const [kind, by] = (highlight.eyebrow ?? '').split(' / ');
-    const seats = highlight.byApplication ? `По заявке${highlight.seatsLeft ? ` · осталось ${highlight.seatsLeft}` : ''}` : '';
-    hero = highlight.cover ? `
-      <a class="feature" href="#/activity/${esc(highlight.id)}">
-        <img class="feature-cover" src="${esc(highlight.cover)}" alt="">
-        <span class="feature-body">
-          <strong class="feature-title">${esc(highlight.title)}</strong>
-          <span class="feature-meta"><small>${esc(`${capitalize(dayLabel(s.startsAt))}, ${time(s.startsAt)}, ${place(s, { short: true })}`)}</small>${seats ? `<span class="hero-note">${esc(seats)}</span>` : ''}</span>
-        </span>
-      </a>` : `
-      <a class="hero ${esc(highlight.color)}" href="#/activity/${esc(highlight.id)}">
-        ${pills([capitalize(dayLabel(s.startsAt)), time(s.startsAt), place(s, { short: true })])}
-        <span class="hero-kicker">${esc(join([kind, by]))}</span>
-        <span class="hero-title">${esc(highlight.title)}</span>
-        ${seats ? `<span class="hero-note">${esc(seats)}</span>` : ''}
-      </a>`;
-    if (upcoming?.session) {
-      nextLesson = `<h2>Ближайшее занятие</h2><div class="rows">${row({ href: `#/activity/${upcoming.id}`, item: upcoming, title: upcoming.title })}</div>`;
-    }
-  } else if (upcoming?.session) {
-    const s = upcoming.session;
-    const where = s.previousRoom ? `Новая аудитория ${place(s, { short: true })}` : place(s, { short: true });
-    hero = `
-      <a class="hero ${esc(upcoming.color)}" href="#/my" data-tab data-action="show-in-calendar" data-day="${esc(dayKey(s.startsAt))}">
-        ${pills([capitalize(dayLabel(s.startsAt)), time(s.startsAt), where])}
-        <span class="hero-kicker">Ближайшее занятие</span>
-        <span class="hero-title">${esc(upcoming.title)} ${demoMark(upcoming)}</span>
-      </a>`;
-  } else if (featured?.session) {
-    const s = featured.session;
-    hero = `
-      <a class="hero ${esc(featured.color)}" href="#/activity/${esc(featured.id)}">
-        <span class="mono">Курс <i>/</i> ${esc(featured.topic)}</span>
-        <span class="hero-title">${esc(featured.title).replace(' ', '<br>')} ${demoMark(featured)}</span>
-        <span class="hero-foot"><b>${join([s.label, `${shortDate(s.startsAt)}, ${time(s.startsAt)}`])}</b>${icons.arrowRight(22)}</span>
-      </a>`;
-  }
+async function renderHome(token) {
+  const [home, me] = await Promise.all([api.getHome(), api.getMe().catch(() => null)]);
+  if (token !== ui.token) return;
+  recInterests = me?.interests ?? [];
+  const { upcoming } = home;
+  // Как в ITAM.Bot: наверху — крупные события ITAM каруселью. Нет крупных событий — блока нет.
+  const highlights = home.highlights ?? (home.highlight ? [home.highlight] : []);
+  const cards = highlights.filter(item => item.session).map(featureCard);
+  const soon = cards.length ? `${pageHead('', 'Скоро')}<div class="features ${cards.length > 1 ? 'many' : ''}" id="home-features">${cards.join('')}</div>` : '';
+  const nextLesson = upcoming?.session
+    ? `<h2>Ближайшее занятие</h2><div class="rows">${row({ href: `#/activity/${upcoming.id}`, item: upcoming, title: upcoming.title })}</div>` : '';
 
   const services = home.services.filter(service => service.route || service.url).map(service => `
     <a class="tile" ${service.route ? `href="${esc(service.route)}"` : `role="button" tabindex="0" data-action="open-url" data-url="${esc(service.url)}"`}>
@@ -378,12 +372,11 @@ async function renderHome(token) {
 
   page(`
     ${mainBar()}
-    ${pageHead('', highlight ? 'Скоро' : 'Для вас')}
-    ${hero}
+    ${soon}
     <nav class="tiles" aria-label="Сервисы ITAM">${services}</nav>
+    <div class="home-recommendations" id="home-recommendations">${recsBlock(home.recommendations)}</div>
     ${nextLesson}
     ${home.homework.length ? `<h2>Задания</h2><div class="rows">${home.homework.map(homeworkRow).join('')}</div>` : ''}
-    <div class="home-recommendations" id="home-recommendations">${recsBlock(home.recommendations)}</div>
     ${courses}
     ${fresh}`);
 }
@@ -468,18 +461,25 @@ async function updateCatalog() {
   }).join('');
   chips.querySelector('.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 
+  // Рекомендации в каталоге: в каждом разделе подходящее по интересам стоит выше, дальше — всё остальное.
+  const recs = await api.getRecommendations({ limit: 50 }).catch(() => []);
+  if (token !== catalogToken || !target.isConnected) return;
+  const reasonById = new Map(recs.map(rec => [rec.activity.id, rec.reasons[0]?.text ?? 'Подходит по интересам']));
+  const recTag = item => (reasonById.has(item.id) ? `<span class="rec-tag">${icons.sparkle(12)}${esc(reasonById.get(item.id))}</span>` : '');
+  const byRec = items => items.map((item, i) => [item, i]).sort(([a, i], [b, j]) => (reasonById.has(b.id) - reasonById.has(a.id)) || i - j).map(([item]) => item);
+
   const all = !ui.catalogType;
   const limit = all ? 3 : Infinity;
   const head = s => (all ? section(s.title, { more: `data-action="catalog-type" data-type="${s.id}"`, count: s.items.length > limit || s.id === 'course' ? s.items.length : 0, nav: s.id === 'course' ? 'catalog-courses' : '' }) : '');
 
   const parts = sections.map(s => {
     if (s.id === 'course') {
-      return `${head(s)}<div class="courses ${all ? '' : 'grid'}" id="catalog-courses">${s.items.map(courseCard).join('')}</div>`;
+      return `${head(s)}<div class="courses ${all ? '' : 'grid'}" id="catalog-courses">${byRec(s.items).map(courseCard).join('')}</div>`;
     }
-    const list = s.items.slice(0, limit);
+    const list = (s.id === 'club' ? s.items : byRec(s.items)).slice(0, limit);
     const rows = s.id === 'club'
-      ? list.map(club => row({ href: `#/club/${club.id}`, item: club, title: club.title, meta: esc(club.summary) }))
-      : list.map(item => row({ href: `#/activity/${item.id}`, item, title: item.title }));
+      ? list.map(club => row({ href: `#/club/${club.id}`, item: club, title: club.title, meta: '' }))
+      : list.map(item => row({ href: `#/activity/${item.id}`, item, title: item.title, tag: recTag(item) }));
     const promo = s.id === 'hackathon' ? teamFinderPromo(teamFinder) : '';
     const winsBlock = s.id === 'hackathon' && !all ? winsCard(wins, fromMisis) : '';
     const note = s.id === 'internship' && !all ? '<p class="hint small">Стажировки не попадают в расписание. Уточняй сроки на странице программы.</p>' : '';
@@ -650,7 +650,7 @@ function shiftCalendar(direction) {
 async function renderMy(token) {
   page(`
     ${mainBar()}
-    ${pageHead('', 'Расписание', 'Твои занятия и открытые события ITAM')}
+    ${pageHead('', 'Расписание', 'Уроки твоих курсов и события, на которые ты записан. Остальное — в «Афише ITAM»')}
     <div id="cal-next"></div>
     <div class="cal-controls">
       <div class="segmented" role="tablist" aria-label="Вид расписания">
@@ -690,30 +690,22 @@ async function updateCalendar() {
     return null;
   });
   if (!data || token !== calToken || !body.isConnected) return;
-  document.querySelector('#cal-next').innerHTML = nextCard(data.next);
-
   const items = data.items.filter(item => item.mine || ui.cal.showPublic);
   const deadlines = data.deadlines.filter(item => item.mine || ui.cal.showPublic);
+  document.querySelector('#cal-next').innerHTML = roomNotice(data.next);
   const days = [];
   for (let key = from; key <= to; key = addDays(key, 1)) days.push(key);
 
   body.innerHTML = ui.cal.view === 'list' ? agenda(days, items, deadlines) : monthView(days, items, deadlines);
 }
 
-function nextCard(next) {
-  if (!next) return '';
-  const s = next.session;
-  return `
-    ${s.previousRoom ? `<div class="notice">${icons.pin(22)}<span><strong>Изменилась аудитория</strong><small>${esc(`ауд. ${s.previousRoom} → ${place(s, { short: true })}`)}</small></span></div>` : ''}
-    <div class="next">
-      <a class="next-body" href="#/activity/${esc(next.id)}">
-        <span class="badge mint">Вы записаны</span>
-        <strong>${esc(next.title)}</strong>
-        <small>${join([dayLabel(s.startsAt), time(s.startsAt), place(s, { short: true })])}</small>
-      </a>
-      ${api.isMock ? `<button class="btn orange qr" type="button" data-action="scan" data-id="${esc(next.id)}" aria-label="Сканировать QR на месте">${icons.qr(24)}<span>QR</span></button>` : ''}
-    </div>`;
+// Перенос аудитории у ближайшего занятия — единственное, что про него важно знать заранее.
+function roomNotice(next) {
+  const s = next?.session;
+  if (!s?.previousRoom) return '';
+  return `<div class="notice">${icons.pin(22)}<span><strong>Изменилась аудитория: ${esc(next.title)}</strong><small>${esc(`ауд. ${s.previousRoom} → ${place(s, { short: true })}, ${dayLabel(s.startsAt)}, ${time(s.startsAt)}`)}</small></span></div>`;
 }
+
 
 const isAllDay = item => isMultiDay(item) || (new Date(item.endsAt) - new Date(item.startsAt)) >= 12 * 3.6e6;
 
@@ -898,9 +890,8 @@ function goalBar(goal) {
     </div>`;
 }
 
-const VISIT_WORDS = ['посещение', 'посещения', 'посещений'];
 
-function heatmap({ from, weeks, days }, { caption = `Посещения по дням, последние ${weeks} недель`, words = VISIT_WORDS, none = 'нет посещений' } = {}) {
+function heatmap({ from, weeks, days }, { caption = 'Активность', words = ['действие', 'действия', 'действий'], none = 'нет активности' } = {}) {
   const today = todayKey();
   const level = n => (n >= 3 ? 3 : n);
   const cols = [];
@@ -1029,7 +1020,7 @@ async function renderServerStats(token) {
       <div class="stat"><b>${stats.activeDays}</b><small>${plural(stats.activeDays, 'день', 'дня', 'дней')} с действиями</small></div>
     </div>
     ${stats.topTopic ? `<p class="lead">Чаще всего тебе интересна тема «${esc(stats.topTopic)}».</p>` : ''}
-    ${heatmap(stats.heatmap, { caption: `Записи и планы по дням, последние ${stats.heatmap.weeks} недель`, words: ['действие', 'действия', 'действий'], none: 'нет действий' })}
+    ${heatmap(stats.heatmap, { caption: 'Активность', words: ['действие', 'действия', 'действий'], none: 'нет действий' })}
     ${total ? '' : `<p class="muted">${period === 'all' ? 'Пока здесь пусто.' : 'За этот период действий нет.'} Запишись на событие или добавь карточку в планы, и она появится в статистике.</p>
       <a class="btn ghost" href="#/catalog" data-tab>Открыть каталог ${icons.arrowRight(20)}</a>`}
     ${stats.byTopic.length ? `<h2>По темам</h2>${bars(stats.byTopic, { labelKey: 'topic' })}` : ''}
@@ -1589,7 +1580,7 @@ function applyStartParam() {
 // ---------- Стартовый экран для новых участников ----------
 // Два коротких шага: интересы для подборки, потом где учишься. Всё можно пропустить и поменять в профиле.
 
-const GROUP_RE = /^[А-ЯЁ]{2,6}-\d{2}-\d{1,3}$/;
+const GROUP_RE = /^[А-ЯЁ]{2,6}-\d{2}-\d{1,3}(-\d{1,3})?$/;
 const normalizeGroup = value => value.trim().toLocaleUpperCase('ru').replace(/[\s–—_]+/g, '-').replace(/-+/g, '-');
 
 function educationFields({ fromMisis, university, institute, group = '' }, institutes) {
@@ -1604,7 +1595,7 @@ function educationFields({ fromMisis, university, institute, group = '' }, insti
       </fieldset>
       <label class="field" data-group-field>
         <span>Академическая группа</span>
-        <input name="group" value="${esc(group)}" placeholder="БИВТ-25-15" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-describedby="group-hint">
+        <input name="group" value="${esc(group)}" placeholder="БИВТ-25-4-8" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-describedby="group-hint">
         <small class="hint small" id="group-hint" data-group-hint>Как в расписании МИСИС. Можно указать позже.</small>
       </label>
     </div>
@@ -1632,7 +1623,7 @@ function bindEducation(form, institutes) {
     const bad = value !== '' && !GROUP_RE.test(value);
     groupInput.toggleAttribute('aria-invalid', bad);
     hint.classList.toggle('error', bad);
-    hint.textContent = bad ? 'Формат как в расписании: буквы, год, номер — БИВТ-25-15' : 'Как в расписании МИСИС. Можно указать позже.';
+    hint.textContent = bad ? 'Формат как в расписании: буквы, год и номер группы — БИВТ-25-4-8' : 'Как в расписании МИСИС. Можно указать позже.';
     return !bad;
   };
   groupInput.addEventListener('blur', () => { groupInput.value = normalizeGroup(groupInput.value); checkGroup(); });

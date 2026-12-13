@@ -145,8 +145,8 @@ export function getMe() {
   });
 }
 
-// Академическая группа в формате МИСИС: буквы направления, год поступления, номер — например, БИВТ-25-15.
-export const GROUP_PATTERN = /^[А-ЯЁ]{2,6}-\d{2}-\d{1,3}$/;
+// Академическая группа как в расписании МИСИС (@misis_sch_bot): буквы направления, год поступления, номера — например, БИВТ-25-4-8.
+export const GROUP_PATTERN = /^[А-ЯЁ]{2,6}-\d{2}-\d{1,3}(-\d{1,3})?$/;
 const normalizeGroup = value => String(value ?? '').trim().toLocaleUpperCase('ru').replace(/[\s–—_]+/g, '-').replace(/-+/g, '-');
 
 function applyEducation(state, { fromMisis, university, institute, group }) {
@@ -198,12 +198,18 @@ export async function getHome() {
   const activities = data.activities.filter(item => item.session).map(item => viewActivity(item, state)).sort(byStart);
   const upcoming = activities.find(item => item.viewer.registration && !item.viewer.attendance && isUpcoming(item)) ?? null;
   const featured = activities.find(item => item.id === 'design-practice') ?? activities.find(item => item.kind === 'course') ?? null;
-  // Главное на экране — ближайшее крупное событие ITAM (как в ITAM.Bot), иначе просто ближайшее событие.
+  // «Скоро» наверху главной — крупные события внутри вуза на ближайшие 30 дней (как в ITAM.Bot): хакатоны
+  // и события с флагом featured; внешние (у организатора) сюда не попадают. Событие уходит из блока, когда закончилось. Хакатон, у которого заявки
+  // закрываются в ближайшие 3 дня, встаёт первым. Если крупных событий нет, блок на главной скрыт.
   const events = activities.filter(item => item.type === 'event' && !item.hiddenInCatalog && isUpcoming(item));
-  const highlight = events.find(item => item.featured) ?? events[0] ?? null;
-  const newEvents = events.filter(item => item !== highlight).slice(0, 4);
+  const horizon = now() + 30 * 864e5;
+  const major = events.filter(item => !item.external && (item.featured || item.kind === 'hackathon') && new Date(item.session.startsAt) <= horizon);
+  const closingSoon = item => item.deadline && new Date(item.deadline) > now() && new Date(item.deadline) - now() <= 3 * 864e5;
+  const highlights = [...major.filter(closingSoon), ...major.filter(item => !closingSoon(item))].slice(0, 3);
+  const newEvents = events.filter(item => !highlights.includes(item)).slice(0, 4);
   return ok({
-    highlight,
+    highlights,
+    highlight: highlights[0] ?? null,
     upcoming,
     featured,
     services: data.services,
@@ -445,14 +451,21 @@ export function getStats({ period = 'semester' } = {}) {
   if (!weeksWithVisits.has(cursor)) cursor = addDays(cursor, -7);
   while (weeksWithVisits.has(cursor)) { streak += 1; cursor = addDays(cursor, -7); }
 
-  // Тепловая карта: последние 15 недель, посещения по дням.
+  // Тепловая карта: последние 15 недель, все действия по дням, а не только посещения —
+  // больше одного посещения в день почти не бывает. Считаем посещения, записи, сданные задания,
+  // заявки ментору и на перезачёт, отзывы.
   const heatWeeks = 15;
   const heatFrom = addDays(weekStart(today), -7 * (heatWeeks - 1));
   const days = {};
-  visitLog(state).filter(item => item.attended).forEach(item => {
-    const key = dayKey(item.startsAt);
-    if (key >= heatFrom) days[key] = (days[key] ?? 0) + 1;
-  });
+  const mark = iso => {
+    if (!iso) return;
+    const key = dayKey(iso);
+    if (key >= heatFrom && key <= today) days[key] = (days[key] ?? 0) + 1;
+  };
+  visitLog(state).filter(item => item.attended).forEach(item => mark(item.startsAt));
+  state.registrations.forEach(item => mark(item.createdAt));
+  Object.values(state.submissions).forEach(item => mark(item?.submittedAt));
+  [...state.mentorRequests, ...state.creditApps, ...state.feedback].forEach(item => mark(item?.createdAt ?? item?.submittedAt));
 
   const monthStart = `${today.slice(0, 7)}-01`;
   const monthVisits = visitLog(state).filter(item => item.attended && dayKey(item.startsAt) >= monthStart).length;
