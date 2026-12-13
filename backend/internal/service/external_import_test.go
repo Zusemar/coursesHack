@@ -97,3 +97,23 @@ func TestInternshipObservation(t *testing.T) {
 	r.Kind = "meetup"
 	check(false)
 }
+
+func TestHackathonCalendarDays(t *testing.T) {
+	now := time.Date(2026, 12, 12, 21, 0, 0, 0, time.UTC)
+	raw := RawEvent{ExternalID: "day", Title: "CTF", Kind: "hackathon", URL: "https://example.org/ctf", DeadlineOn: "2026-12-13", StartsOn: "2026-12-20"}
+	e, err := NormalizeExternalEvent(raw, "hackrus", "hackathon", now)
+	if err != nil || e.StartsAt != nil || e.Deadline != nil || e.StartsOn != raw.StartsOn || e.DeadlineOn != raw.DeadlineOn {
+		t.Fatalf("%+v %v", e, err)
+	}
+	for _, day := range []string{"2026-12-12", "2026-13-01", "2027-02-29"} {
+		raw.DeadlineOn = day
+		if _, err := NormalizeExternalEvent(raw, "hackrus", "hackathon", now); err == nil {
+			t.Errorf("accepted %s", day)
+		}
+	}
+	raw.DeadlineOn = ""
+	raw.StartsAt = &now
+	if _, err := NormalizeExternalEvent(raw, "hackrus", "hackathon", now); err == nil {
+		t.Error("accepted conflicting dates")
+	}
+}

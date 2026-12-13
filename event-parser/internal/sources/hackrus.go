@@ -1,12 +1,15 @@
 package sources
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"time"
@@ -18,7 +21,7 @@ const (
 	hackrusHost = "https://www.xn--80aa3anexr8c.xn--p1acf"
 	// The upcoming calendar on the public homepage identifies this feed.
 	hackrusMap      = "/sitemap-feed-617755803461"
-	hackrusMaxCards = 24
+	hackrusMaxCards = 120
 )
 
 var (
@@ -27,6 +30,7 @@ var (
 )
 
 type Hackrus struct {
+	CacheDir string
 	endpoint string
 	http     sourceHTTP
 	moscow   *time.Location
@@ -144,7 +148,7 @@ func (s *Hackrus) Fetch(ctx context.Context, from, to time.Time) (Batch, error) 
 		}
 		seenIDs[id] = true
 		link.RawQuery, link.Fragment = "", ""
-		body, err := s.http.get(ctx, link.String())
+		body, err := s.card(ctx, id, entry.Modified, link.String())
 		if err != nil {
 			var status httpStatusError
 			if errors.As(err, &status) && (status == http.StatusNotFound || status == http.StatusGone) {
@@ -158,11 +162,8 @@ func (s *Hackrus) Fetch(ctx context.Context, from, to time.Time) (Batch, error) 
 			batch.Skipped[reason]++
 			continue
 		}
-		stamp := event.StartsAt
-		if stamp == nil {
-			stamp = event.Deadline
-		}
-		titleKey := "title:" + domain.DuplicateKey(event.Title, *stamp, s.moscow)
+		stamp, _ := hackrusStamp(event, s.moscow)
+		titleKey := "title:" + domain.DuplicateKey(event.Title, stamp, s.moscow)
 		linkKey := "url:" + domain.ExternalURLKey(event.URL)
 		if duplicates[titleKey] || duplicates[linkKey] {
 			batch.Skipped["duplicate_event"]++
@@ -175,4 +176,35 @@ func (s *Hackrus) Fetch(ctx context.Context, from, to time.Time) (Batch, error) 
 		return Batch{}, errors.New("calendar sitemap contains no recognized post URLs")
 	}
 	return batch, nil
+}
+
+// Cache source HTML, never eligibility decisions. Recheck dates on every run.
+func (s *Hackrus) card(ctx context.Context, id, modified, address string) ([]byte, error) {
+	if _, err := time.Parse(time.RFC3339, modified); err != nil || s.CacheDir == "" {
+		return s.http.get(ctx, address)
+	}
+	path := filepath.Join(s.CacheDir, id+".html")
+	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) < 24*time.Hour {
+		if raw, err := os.ReadFile(path); err == nil {
+			version, body, ok := bytes.Cut(raw, []byte("\n"))
+			if ok && string(version) == modified && len(body) > 0 {
+				return body, nil
+			}
+		}
+	}
+	body, err := s.http.get(ctx, address)
+	if err != nil {
+		return nil, err
+	}
+	if os.MkdirAll(s.CacheDir, 0700) == nil {
+		tmp, err := os.CreateTemp(s.CacheDir, ".card-")
+		if err == nil {
+			defer os.Remove(tmp.Name())
+			_, err = tmp.Write(append([]byte(modified+"\n"), body...))
+			if tmp.Close() == nil && err == nil {
+				_ = os.Rename(tmp.Name(), path)
+			}
+		}
+	}
+	return body, nil
 }

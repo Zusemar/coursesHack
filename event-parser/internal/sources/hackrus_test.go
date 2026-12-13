@@ -72,11 +72,13 @@ func TestHackrusCandidateFiltersAndDates(t *testing.T) {
 	for _, test := range []struct {
 		name, old, updated, want string
 	}{
-		{"missing clock", "19 января, 18:00–20:00 МСК", "19 января", "missing_exact_start_and_deadline"},
-		{"unknown zone", "19 января, 18:00–20:00 МСК", "19 января, 18:00", "missing_exact_start_and_deadline"},
+		{"missing clock", "19 января, 18:00–20:00 МСК", "19 января", ""},
+		{"unknown zone", "19 января, 18:00–20:00 МСК", "19 января, 18:00", ""},
+		{"range", "19 января, 18:00–20:00 МСК", "19—22 января", ""},
+		{"expired day", "Регистрация до 18 января", "Регистрация до 10 января", "past_deadline"},
 		{"past event", "19 января, 18:00–20:00 МСК", "10 января, 18:00–20:00 МСК", "past_event"},
 		{"expired deadline", "Регистрация до 18 января", "Регистрация до 10 января в 09:00 МСК", "past_deadline"},
-		{"region restriction", "участвовать можно из любой страны.", "только для жителей области.", "outside_or_unconfirmed_geography"},
+		{"region restriction", "участвовать можно из любой страны.", "только для жителей области.", "restricted_audience"},
 		{"closed", "участвовать можно из любой страны.", "регистрация закрыта.", "closed_or_ineligible"},
 		{"future deadline", "Когда:</strong> 19 января, 18:00–20:00 МСК.", "Регистрация до</strong> 18 января (12:00) МСК.", ""},
 	} {
@@ -85,10 +87,15 @@ func TestHackrusCandidateFiltersAndDates(t *testing.T) {
 			from := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
 			event, reason := s.candidate([]byte(strings.Replace(string(fixture), test.old, test.updated, 1)),
 				"a123456789", "https://example.org/tpost/a123456789", from, from.AddDate(0, 0, 30))
+			if test.name == "missing clock" || test.name == "unknown zone" || test.name == "range" {
+				if event.StartsAt != nil || event.StartsOn != "2027-01-19" || event.DeadlineOn != "2027-01-18" {
+					t.Fatalf("unexpected day precision: %#v", event)
+				}
+			}
 			if reason != test.want {
 				t.Fatalf("reason = %q, want %q", reason, test.want)
 			}
-			if test.want == "" && (event.StartsAt != nil || event.Deadline == nil || event.Deadline.Hour() != 12) {
+			if test.name == "future deadline" && (event.StartsAt != nil || event.Deadline == nil || event.Deadline.Hour() != 12) {
 				t.Fatalf("deadline-only event = %#v", event)
 			}
 		})
@@ -102,4 +109,33 @@ func testHackrusMoscow(t *testing.T) *time.Location {
 		t.Fatal(err)
 	}
 	return loc
+}
+
+func TestHackrusAudience(t *testing.T) {
+	for _, tc := range []struct{ text, place string }{
+		{"Школьники 8–11-х классов", ""},
+		{"Приглашаем школьников с 1 по 6 класс", ""},
+		{"Школьники 7–8 классов и студенты", "Место уточняется"},
+		{"Школьники и студенты\nФормат: офлайн, Воронеж", "офлайн, Воронеж"},
+	} {
+		place, _, ok := hackrusLocation(tc.text)
+		if ok != (tc.place != "") || place != tc.place {
+			t.Errorf("%s: %q, eligible %v", tc.text, place, ok)
+		}
+	}
+}
+
+func TestHackrusCacheVersion(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.URL.Path) }))
+	defer server.Close()
+	s := NewHackrus(testHackrusMoscow(t))
+	s.CacheDir = t.TempDir()
+	s.http.interval = 0
+	for i, version := range []string{"01", "01", "02"} {
+		want := []string{"/0", "/0", "/2"}[i]
+		got, err := s.card(context.Background(), "a123456789", "2026-12-"+version+"T12:00:00Z", fmt.Sprintf("%s/%d", server.URL, i))
+		if err != nil || string(got) != want {
+			t.Fatalf("got %q, %v; want %q", got, err, want)
+		}
+	}
 }

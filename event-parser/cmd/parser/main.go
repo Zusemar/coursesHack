@@ -32,7 +32,7 @@ func run(ctx context.Context, args []string, out, logs io.Writer) error {
 	flags := flag.NewFlagSet("parser", flag.ContinueOnError)
 	flags.SetOutput(logs)
 	name := flags.String("source", "all", "confcal, sobestech, hackrus, futuretoday or all")
-	stateDir := flags.String("state-dir", ".parser-state", "persistent internship history directory")
+	stateDir := flags.String("state-dir", ".parser-state", "persistent history and card cache directory")
 	dir := flags.String("output", "", "output directory (required for all; otherwise stdout if omitted)")
 	days := flags.Int("days", 90, "event window for ConfCal and Hackrus, in days (1–365)")
 	pages := flags.Int("sobes-pages", 2, "Sobes.tech maximum listing pages per grade (1–10)")
@@ -57,10 +57,12 @@ func run(ctx context.Context, args []string, out, logs io.Writer) error {
 	if err != nil {
 		return err
 	}
+	hackrus := sources.NewHackrus(moscow)
+	hackrus.CacheDir = filepath.Join(*stateDir, "hackrus")
 	var selected []sources.Source
 	switch *name {
 	case "all":
-		selected = []sources.Source{sources.NewConfCal(moscow), sources.NewSobes(*pages, *junior, logs), sources.NewHackrus(moscow), sources.NewFutureToday()}
+		selected = []sources.Source{sources.NewConfCal(moscow), sources.NewSobes(*pages, *junior, logs), hackrus, sources.NewFutureToday()}
 	case "confcal":
 		selected = []sources.Source{sources.NewConfCal(moscow)}
 	case "sobestech":
@@ -68,7 +70,7 @@ func run(ctx context.Context, args []string, out, logs io.Writer) error {
 	case "futuretoday":
 		selected = []sources.Source{sources.NewFutureToday()}
 	case "hackrus":
-		selected = []sources.Source{sources.NewHackrus(moscow)}
+		selected = []sources.Source{hackrus}
 	default:
 		return fmt.Errorf("unknown source %q", *name)
 	}

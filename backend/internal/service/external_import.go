@@ -28,6 +28,8 @@ type RawEvent struct {
 	Location          string
 	Topic             string
 	Tags              []string
+	StartsOn          string
+	DeadlineOn        string
 	StartsAt          *time.Time
 	EndsAt            *time.Time
 	Deadline          *time.Time
@@ -187,6 +189,24 @@ func NormalizeExternalEvent(raw RawEvent, source, defaultKind string, now time.T
 	id := sha256.Sum256([]byte(source + "\x00" + event.ExternalID))
 	event.ActivityID = "ext-" + hex.EncodeToString(id[:6])
 
+	if raw.StartsOn != "" || raw.DeadlineOn != "" {
+		if event.Kind != "hackathon" || raw.StartsOn != "" && event.StartsAt != nil || raw.DeadlineOn != "" && event.Deadline != nil {
+			return ExternalEvent{}, errors.New("несовместимые тип или точность даты хакатона")
+		}
+		zone, err := time.LoadLocation("Europe/Moscow")
+		if err != nil {
+			return ExternalEvent{}, err
+		}
+		for _, day := range []string{raw.StartsOn, raw.DeadlineOn} {
+			if day == "" {
+				continue
+			}
+			if _, err := time.Parse(time.DateOnly, day); err != nil || day < now.In(zone).Format(time.DateOnly) {
+				return ExternalEvent{}, errors.New("некорректная или прошедшая дата хакатона")
+			}
+		}
+		event.StartsOn, event.DeadlineOn = raw.StartsOn, raw.DeadlineOn
+	}
 	if err := event.applyObservation(raw, now); err != nil {
 		return ExternalEvent{}, err
 	}
@@ -198,7 +218,7 @@ func NormalizeExternalEvent(raw RawEvent, source, defaultKind string, now time.T
 		return ExternalEvent{}, errors.New("нет названия")
 	case !validHTTPS(event.URL):
 		return ExternalEvent{}, errors.New("нет HTTPS-ссылки на оригинал")
-	case event.Kind != "internship" && event.StartsAt == nil && event.Deadline == nil:
+	case event.Kind != "internship" && event.StartsAt == nil && event.Deadline == nil && event.StartsOn == "" && event.DeadlineOn == "":
 		return ExternalEvent{}, errors.New("нет даты начала и дедлайна")
 	}
 	if event.StartsAt != nil {

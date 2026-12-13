@@ -161,6 +161,7 @@ function itemMeta(item, { withTime = true, tile = false, extMark = true } = {}) 
   const s = item.session;
   let parts;
   if (item.kind === 'internship') parts = [internshipTerm(item), item.organizer, item.format];
+  else if (!s && item.kind === 'hackathon' && (item.deadlineOn || item.startsOn)) parts = [internshipTerm(item), item.format];
   else if (!s) parts = [item.deadline && `Заявки до ${shortDate(item.deadline)}`, item.organizer];
   else if (item.kind === 'hackathon') parts = [!tile && dateSpan(s), tile && item.format, item.deadline && new Date(item.deadline) > new Date() ? `заявки до ${shortDate(item.deadline)}` : item.format];
   else parts = [!tile && shortDate(s.startsAt), withTime && time(s.startsAt), item.external ? 'У организатора' : (item.organizer === 'ITAM' && s.room ? place(s, { short: true }) : item.organizer)];
@@ -546,7 +547,7 @@ async function renderActivity(id, token) {
   else if (activity.deadlineOn) facts.push(`<li>${icons.flag(22)}<span><small>Заявки до</small>${calendarDate(activity.deadlineOn)}</span></li>`);
   else if (activity.kind === 'internship') facts.push(`<li>${icons.flag(22)}<span><small>Приём заявок</small>Срок подачи не указан</span></li>`);
   if (activity.teamSize) facts.push(`<li>${icons.users(22)}<span><small>Команда</small>${esc(activity.teamSize)}</span></li>`);
-  if (activity.format && activity.kind !== 'hackathon') facts.push(`<li>${icons.briefcase(22)}<span><small>Формат</small>${esc(activity.format)}</span></li>`);
+  if (activity.format && (!s || activity.kind !== 'hackathon')) facts.push(`<li>${icons.briefcase(22)}<span><small>Формат</small>${esc(activity.format)}</span></li>`);
   if (activity.startsOn) facts.push(`<li>${icons.clock(22)}<span><small>Старт</small>${calendarDate(activity.startsOn)}</span></li>`);
   else if (activity.startLabel) facts.push(`<li>${icons.clock(22)}<span><small>Старт</small>${esc(activity.startLabel)}</span></li>`);
   if (api.isMock && !activity.external && activity.access) {

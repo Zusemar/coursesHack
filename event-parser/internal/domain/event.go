@@ -18,6 +18,8 @@ type Event struct {
 	Location    string     `json:"location,omitempty"`
 	Topic       string     `json:"topic,omitempty"`
 	Tags        []string   `json:"tags,omitempty"`
+	StartsOn    string     `json:"startsOn,omitempty"`
+	DeadlineOn  string     `json:"deadlineOn,omitempty"`
 	StartsAt    *time.Time `json:"startsAt,omitempty"`
 	EndsAt      *time.Time `json:"endsAt,omitempty"`
 	Deadline    *time.Time `json:"deadline,omitempty"`
@@ -70,6 +72,9 @@ func ImportRejection(event Event, now time.Time) string {
 	hasDeadline := event.Deadline != nil && !event.Deadline.IsZero()
 	if event.Kind == "internship" && hasDeadline && !event.Deadline.After(now) {
 		return "past_deadline"
+	}
+	if event.Kind == "hackathon" && !hasStart && !hasDeadline && (event.StartsOn != "" || event.DeadlineOn != "") {
+		return ""
 	}
 	if !hasStart {
 		if !hasDeadline {

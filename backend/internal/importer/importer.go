@@ -38,6 +38,8 @@ func ParseJSON(r io.Reader) ([]service.RawEvent, error) {
 			Location    string     `json:"location"`
 			Topic       string     `json:"topic"`
 			Tags        []string   `json:"tags"`
+			StartsOn    string     `json:"startsOn"`
+			DeadlineOn  string     `json:"deadlineOn"`
 			StartsAt    *time.Time `json:"startsAt"`
 			EndsAt      *time.Time `json:"endsAt"`
 			Deadline    *time.Time `json:"deadline"`
@@ -58,7 +60,7 @@ func ParseJSON(r io.Reader) ([]service.RawEvent, error) {
 		events[i] = service.RawEvent{
 			ExternalID: e.ID, Title: e.Title, URL: e.URL, Kind: e.Kind, Description: e.Description,
 			Organizer: e.Organizer, Location: e.Location, Topic: e.Topic, Tags: e.Tags,
-			StartsAt: e.StartsAt, EndsAt: e.EndsAt, Deadline: e.Deadline,
+			StartsOn: e.StartsOn, DeadlineOn: e.DeadlineOn, StartsAt: e.StartsAt, EndsAt: e.EndsAt, Deadline: e.Deadline,
 		}
 	}
 	if l := feed.Lifecycle; l != nil {

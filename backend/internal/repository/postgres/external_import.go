@@ -129,9 +129,9 @@ func createExternal(ctx context.Context, tx pgx.Tx, e service.ExternalEvent, pub
 		return err
 	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO external_imports (source, external_id, activity_id, content_hash, imported_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $5)
-	`, e.Source, e.ExternalID, e.ActivityID, e.Hash, now)
+		INSERT INTO external_imports (source, external_id, activity_id, content_hash, imported_at, updated_at, starts_on, deadline_on, location)
+		VALUES ($1, $2, $3, $4, $5, $5, NULLIF($6,'')::date, NULLIF($7,'')::date, $8)
+	`, e.Source, e.ExternalID, e.ActivityID, e.Hash, now, e.StartsOn, e.DeadlineOn, e.Location)
 	return err
 }
 
@@ -151,8 +151,10 @@ func updateExternal(ctx context.Context, tx pgx.Tx, e service.ExternalEvent, pub
 		return err
 	}
 	_, err = tx.Exec(ctx, `
-		UPDATE external_imports SET content_hash = $3, updated_at = $4 WHERE source = $1 AND external_id = $2
-	`, e.Source, e.ExternalID, e.Hash, now)
+		UPDATE external_imports SET content_hash = $3, updated_at = $4,
+             starts_on=NULLIF($5,'')::date, deadline_on=NULLIF($6,'')::date, location=$7
+        WHERE source = $1 AND external_id = $2
+	`, e.Source, e.ExternalID, e.Hash, now, e.StartsOn, e.DeadlineOn, e.Location)
 	return err
 }
 
