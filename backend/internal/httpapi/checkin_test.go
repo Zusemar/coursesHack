@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -119,6 +120,25 @@ func TestPostgresCheckins(t *testing.T) {
 	}
 	requireJSON[enrollmentResponse](t, request("POST", "/api/courses/course/enrollment", alice), 200)
 	requireJSON[attendanceResponse](t, post(alice, "lesson-session", issue("lesson-session")), 200)
+	const optionsPath = "/api/me/checkin-options"
+	requireAPIError(t, profileRequest(router, "GET", optionsPath, "", ""), 401, "AUTH_REQUIRED")
+	exec(`
+INSERT INTO activity_sessions(id,activity_id,starts_at,ends_at) VALUES
+ ('old','event',now()-interval '16 days',now()-interval '15 days'),
+ ('recent','event',now()-interval '15 days',now()-interval '13 days'),
+ ('future','event',now()+interval '60 days',now()+interval '61 days');`)
+	options := requireJSON[[]checkinOptionResponse](t, request("GET", optionsPath, alice), 200)
+	var ids []string
+	for _, option := range options {
+		ids = append(ids, option.ID)
+	}
+	slices.Sort(ids)
+	if !slices.Equal(ids, []string{"future", "lesson-two-session", "recent", "second"}) {
+		t.Fatal(ids)
+	}
+	if options := requireJSON[[]checkinOptionResponse](t, request("GET", optionsPath, bob), 200); options == nil || len(options) != 0 {
+		t.Fatal(options)
+	}
 	lessonCourse := requireJSON[struct{ Progress struct{ Attended int } }](t, request("GET", "/api/courses/course", alice), 200)
 	if lessonCourse.Progress.Attended != 1 {
 		t.Fatal("missing course visit")

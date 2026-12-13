@@ -18,6 +18,7 @@ type catalogReads interface {
 
 type studentFeedActions interface {
 	calendarReader
+	checkinOptionsReader
 	homeStore
 }
 
@@ -50,6 +51,7 @@ func NewRouter(ping func(context.Context) error, catalog catalogReads, feed stud
 	mountProfile(public, personal, profiles)
 	mountActivityActions(personal, participation, catalog)
 	mountCalendar(personal, feed)
+	mountCheckinOptions(personal, feed)
 	mountHome(public, personal, feed)
 	for _, module := range modules {
 		module(public, personal)

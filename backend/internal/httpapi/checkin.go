@@ -74,3 +74,27 @@ func WithCheckins(s *service.Checkins) Module {
 		}))
 	}
 }
+
+type checkinOptionResponse struct {
+	ID         string    `json:"id"`
+	ActivityID string    `json:"activityId"`
+	Title      string    `json:"title"`
+	StartsAt   time.Time `json:"startsAt"`
+	EndsAt     time.Time `json:"endsAt"`
+}
+
+type checkinOptionsReader interface {
+	CheckinOptions(context.Context, int64) ([]service.CheckinOption, error)
+}
+
+func mountCheckinOptions(router chi.Router, reader checkinOptionsReader) {
+	router.Get("/api/me/checkin-options", activityActionHandler("", func(ctx context.Context, user domain.Identity, _ string) (any, int, error) {
+		options, err := reader.CheckinOptions(ctx, user.ID)
+		if err != nil {
+			return nil, 0, service.ErrParticipationUnavailable
+		}
+		return mapResponses(options, func(option service.CheckinOption) checkinOptionResponse {
+			return checkinOptionResponse(option)
+		}), http.StatusOK, nil
+	}))
+}

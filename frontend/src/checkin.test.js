@@ -3,11 +3,20 @@ import assert from 'node:assert/strict';
 import { checkinOptions, parseCheckinQR } from './checkin.js';
 import * as mock from './api/mock-api.js';
 
-test('ручной выбор исключает планы, внешние и уже посещённые занятия', () => {
-  const item = { id: 'first', mine: true, external: false, status: 'registered' };
-  const second = { ...item, id: 'second' };
-  assert.deepEqual(checkinOptions([item, { ...item, status: 'planned' }, { ...item, external: true },
-    { ...item, status: 'attended' }, { ...item, mine: false }, second]), [item, second]);
+test('выбор учитывает окончание занятия, границу 14 суток и близость к текущему моменту', () => {
+  const hour = 3600_000;
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  const session = (id, start, end) => ({
+    id, startsAt: new Date(now + start * hour).toISOString(), endsAt: new Date(now + end * hour).toISOString(),
+  });
+  const items = [
+    session('far-future', 1000, 1002), session('old', -338, -337),
+    session('boundary', -337, -336), session('recent', -4, -2),
+    session('soon', 1, 2), session('current', -1, 1),
+  ];
+  assert.deepEqual(checkinOptions(items, now).map(item => item.id),
+    ['current', 'soon', 'recent', 'boundary', 'far-future']);
+  assert.ok(!checkinOptions(items, now + 1).some(item => item.id === 'boundary'));
 });
 
 test('сервер принимает QR второй сессии и ручной код с ведущими нулями через один маршрут', async t => {
@@ -26,10 +35,12 @@ test('сервер принимает QR второй сессии и ручно
   await api.checkIn(parseCheckinQR('itam-checkin:second:001234'));
   await api.checkIn({ ...manual, userId: 99 });
   assert.deepEqual(await api.listAttendances(), []);
+  assert.deepEqual(await api.listCheckinOptions(), []);
   assert.deepEqual(calls, [
     ['/api/checkins', 'POST', JSON.stringify(manual)],
     ['/api/checkins', 'POST', JSON.stringify(manual)],
     ['/api/me/attendances', 'GET', undefined],
+    ['/api/me/checkin-options', 'GET', undefined],
   ]);
   await assert.rejects(api.checkIn({ ...manual, code: '111111' }), { code: 'WRONG_CODE', status: 409 });
   for (const value of ['itam-checkin:x:1234', 'itam-checkin:x:123456:extra', 'wrong:x:123456', 'itam-checkin:../x:123456']) {
@@ -40,7 +51,9 @@ test('сервер принимает QR второй сессии и ручно
 test('демо проверяет шесть цифр и не дублирует посещение урока курса', async () => {
   const payload = { sessionId: 'frontend-start-4', code: mock.getDemoCheckinCode('frontend-start') };
   assert.match(payload.code, /^\d{6}$/);
+  assert.ok((await mock.listCheckinOptions()).some(item => item.id === payload.sessionId));
   const visit = await mock.checkIn(payload);
+  assert.ok(!(await mock.listCheckinOptions()).some(item => item.id === payload.sessionId));
   assert.deepEqual(await mock.checkIn(payload), visit);
   await assert.rejects(mock.checkIn({ ...payload, code: '1190' }), { code: 'WRONG_CODE' });
 });
