@@ -95,3 +95,24 @@ export async function removeFromPlans(id) {
   await request(savedPath(id), { method: 'DELETE' });
   return { activityId: id, planned: false };
 }
+
+export const analyticsAccess = () => request('/api/me/analytics-access');
+
+export async function recordSignal(entity, id, action) {
+  const initData = globalThis.Telegram?.WebApp?.initData;
+  if (!initData) return;
+  await fetch(`/api/me/analytics/${entity}/${encodeURIComponent(id)}/${action}`, {
+    method: 'POST', headers: { Authorization: `tma ${initData}` }, keepalive: true,
+  });
+}
+
+export async function analyticsCSV(from, to) {
+  const initData = globalThis.Telegram?.WebApp?.initData;
+  const response = await fetch(`/api/directorate/analytics/export?${new URLSearchParams({ from, to })}`, {
+    headers: { Authorization: `tma ${initData}`, Accept: 'text/csv' }, cache: 'no-store',
+  });
+  if (!response.ok || !response.headers.get('content-type')?.startsWith('text/csv')) {
+    throw new Error(response.status === 403 ? 'Нет доступа к отчёту' : 'Не удалось получить CSV. Проверьте период.');
+  }
+  return response.blob();
+}

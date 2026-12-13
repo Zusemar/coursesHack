@@ -255,3 +255,13 @@ curl -fsS 'http://127.0.0.1:8080/api/activities/design-practice/similar?limit=3'
 - [План Backend Foundation](docs/plans/foundation.md)
 - [Контекст проекта и решения команды](docs/PROJECT_CONTEXT.md)
 - [Спецификации модулей](specs/README.md)
+
+## Отчёт для дирекции
+
+В .env укажите через запятую Telegram ID сотрудников в DIRECTORATE_TELEGRAM_IDS и пересоздайте API после применения миграций. В Telegram откройте «Профиль → Отчёт для дирекции», выберите период, нажмите «Сформировать отчёт», затем «Сохранить CSV». Без списка доступ через Mini App закрыт. Серверная команда работает с правами оператора контейнера.
+
+```sh
+docker compose exec -T api itam-api analytics-export 2026-12-01 2026-12-13 > itam.csv
+```
+
+[Метрики и ограничения](specs/analytics.md) · [API](docs/API.md#аналитика-дирекции)

@@ -485,6 +485,7 @@ async function renderActivity(id, token) {
     page(`${innerBar()}<p class="empty">Занятие не найдено.</p>`, { inner: true });
     return;
   }
+  trackSignal(activity.courseId ? 'course' : 'activity', activity.courseId || id, 'view');
   const s = activity.session;
   const { registration, attendance } = activity.viewer;
   const [kind] = activity.eyebrow.split(' / ');
@@ -494,7 +495,7 @@ async function renderActivity(id, token) {
   if (activity.external) {
     const label = activity.kind === 'internship' ? 'Открыть программу' : 'Перейти к организатору';
     action = activity.externalUrl
-      ? `<button class="btn orange" type="button" data-action="open-url" data-url="${esc(activity.externalUrl)}">${label} ${icons.arrowUpRight(20)}</button>`
+      ? `<button class="btn orange" type="button" data-action="open-url" data-external-id="${esc(id)}" data-url="${esc(activity.externalUrl)}">${label} ${icons.arrowUpRight(20)}</button>`
       : `<button class="btn ghost" type="button" disabled>Ссылка организатора появится позже</button><p class="hint">${activity.kind === 'internship' ? 'Отклик проходит на странице работодателя.' : 'Регистрация на внешние события проходит у организатора.'}</p>`;
   } else if (attendance) {
     action = `<a class="btn mint" href="#/visit/${esc(activity.id)}">Присутствие отмечено ${icons.arrowRight(20)}</a>`;
@@ -910,12 +911,13 @@ function bars(list, { labelKey, valueKey = 'count' }) {
 
 // Профиль: короткий список разделов, детали — на отдельных экранах.
 async function renderProfile(token) {
-  const [user, courses, stats, credits, requests, notifications] = await Promise.all([
+  const [user, courses, stats, credits, requests, notifications, access] = await Promise.all([
     api.getMe(), api.listMyCourses(),
     api.getStats({ period: 'semester' }).catch(() => null),
     api.isMock ? api.listCreditApplications() : [],
     api.isMock ? api.listMentorRequests() : [],
     api.getNotificationSettings().catch(() => null),
+    api.isMock ? null : api.analyticsAccess().catch(() => null),
   ]);
   if (token !== ui.token) return;
   const creditNote = credits.some(item => item.status === 'changes')
@@ -959,10 +961,19 @@ async function renderProfile(token) {
     <div class="chips wrap">${user.interests.length ? user.interests.map(item => `<span class="chip lavender">${esc(item)}</span>`).join('') : '<button class="chip" type="button" data-action="interests">+ Добавить</button>'}</div>
     <div class="section-head"><h2>Где учусь</h2><button class="more" type="button" data-action="education">Изменить ${icons.arrowRight(16)}</button></div>
     <p class="muted">${user.fromMisis ? 'В профиле указано: НИТУ МИСИС' : esc(user.university || 'Другой вуз')}${user.institute ? ` · ${esc(user.institute.title)}` : ''}${user.group ? ` · группа ${esc(user.group)}` : ''}</p>
+    ${access?.export ? `<details class="rows"><summary>Отчёт для дирекции</summary>
+      <form id="export-analytics">
+        <p class="muted">По Москве, обе даты включительно. Без имён и демо-карточек.</p>
+        <label class="field"><span>С</span><input required name="from" type="date" value="${addDays(todayKey(), -29)}"></label>
+        <label class="field"><span>По</span><input required name="to" type="date" value="${todayKey()}"></label>
+        <button class="btn orange" type="submit">Сформировать отчёт</button>
+        <div data-report></div>
+      </form></details>` : ''}
     ${notifications ? `<h2>Уведомления</h2>
     <div class="rows"><a class="row" role="button" tabindex="0" data-action="notifications"><span class="thumb icon">${icons.bell(22)}</span><span class="row-body"><strong>Сообщения от бота</strong><small>${notifications.enabled ? 'Включены: занятия, переносы, дедлайны, новое по интересам' : 'Выключены'}</small></span>${icons.arrowRight(18)}</a></div>` : ''}
     ${api.isMock ? `<div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.sparkle(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
     <button class="link center" type="button" data-action="reset">Сбросить демо-данные</button>` : ''}`);
+  root.querySelector('#export-analytics')?.addEventListener('submit', downloadAnalytics);
 }
 
 function attendanceRow(item) {
@@ -1169,6 +1180,7 @@ async function renderCourse(id, token) {
   const course = await api.getCourse(id).catch(emptyIfNotFound);
   if (token !== ui.token) return;
   if (!course) return page(`${innerBar()}<p class="empty">Курс не найден.</p>`, { inner: true });
+  trackSignal('course', id, 'view');
   const upcoming = course.lessons.filter(item => item.session && new Date(item.session.endsAt) > new Date());
   const pct = course.progress.total ? Math.round((course.progress.done / course.progress.total) * 100) : 0;
 
@@ -1878,7 +1890,10 @@ root.addEventListener('click', event => {
   if (!control || control.disabled) return;
   const { action } = control.dataset;
   if (action === 'back') back();
-  else if (action === 'open-url') openExternal(control.dataset.url);
+  else if (action === 'open-url') {
+    if (control.dataset.externalId) trackSignal('activity', control.dataset.externalId, 'outbound');
+    openExternal(control.dataset.url);
+  }
   else if (action === 'register') doRegister(control.dataset.id, control);
   else if (action === 'enroll') doEnroll(control);
   else if (action === 'plan' || action === 'unplan') togglePlan(control);
@@ -1947,3 +1962,46 @@ root.addEventListener('keydown', event => {
 window.addEventListener('hashchange', render);
 initTelegram();
 if (!applyStartParam()) render();
+
+function trackSignal(entity, id, action) {
+  if (!api.isMock && !guest) api.recordSignal(entity, id, action).catch(() => {});
+}
+
+async function downloadAnalytics(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { from, to } = Object.fromEntries(new FormData(form));
+  if (from > to || addDays(from, 365) < to) return toast('Выбери от 1 до 366 дней');
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    const blob = await api.analyticsCSV(from, to);
+    if (!form.isConnected) return;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `itam-${from}-${to}.csv`;
+    link.textContent = 'Сохранить CSV';
+    link.className = 'btn lavender';
+    const result = form.querySelector('[data-report]');
+    result.replaceChildren(link);
+    const file = new File([blob], link.download, { type: 'text/csv' });
+    if (navigator.canShare?.({ files: [file] })) {
+      const share = document.createElement('button');
+      share.type = 'button';
+      share.className = 'link center';
+      share.textContent = 'Поделиться файлом';
+      share.onclick = () => navigator.share({ files: [file] }).catch(() => {});
+      result.append(share);
+    }
+    const clear = () => {
+      URL.revokeObjectURL(link.href);
+      if (link.isConnected) result.replaceChildren();
+    };
+    form.addEventListener('input', clear, { once: true });
+    setTimeout(clear, 120000);
+  } catch (error) {
+    toast(error.message || 'Не удалось сформировать отчёт');
+  } finally {
+    button.disabled = false;
+  }
+}
