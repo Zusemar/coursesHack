@@ -358,9 +358,49 @@ type NotificationSettings = {
 
 Команды: `go run . notify-preview` печатает сообщения, которые были бы запланированы, ничего не сохраняя. `go run . notify-once` выполняет один цикл планирования и отправки (нужен токен).
 
+## Перезачёт
+
+Победы на соревнованиях и спортивное программирование студенты МИСИС засчитывают в учёбу. Все маршруты требуют авторизации и не принимают query. Формы совпадают с моками фронтенда.
+
+| Метод и URL | Авторизация | Параметры и JSON запроса | Успех, JSON ответа | Ошибки |
+|---|---|---|---|---|
+| `GET /api/credits/options` | Т | Без тела. | `200 CreditOptions` | `400 INVALID_ARGUMENT`, `401`, `503 UNAVAILABLE` |
+| `GET /api/me/credit-applications` | Т | Без тела. | `200 CreditApplication[]`, новые изменения первыми | `400`, `401`, `503` |
+| `GET /api/me/credit-applications/{id}` | Т | Без тела. | `200 CreditApplication` | `400`, `401`, `404 NOT_FOUND`, `503` |
+| `POST /api/me/credit-applications` | Т | `CreditApplicationInput` | `201 CreditApplication` | `400 INVALID_ARGUMENT`, `401`, `403 NOT_MISIS`, `415`, `422 INVALID`, `503` |
+| `PUT /api/me/credit-applications/{id}` | Т | `CreditApplicationInput` | `200 CreditApplication` | те же и `404 NOT_FOUND`, `409 LOCKED` |
+
+```ts
+type CreditOptions = {
+  types: { id: string; title: string; hint: string }[];
+  fromVisits: string[];    // хакатоны, где у студента есть подтверждённое посещение, свежие первыми
+  competitions: string[];  // fromVisits, затем справочник без повторов
+  rules: string[];
+  statuses: Record<CreditStatus, string>;
+};
+type CreditStatus = 'draft' | 'review' | 'changes' | 'approved' | 'rejected';
+type CreditApplicationInput = {
+  type: string | null; competition: string; result: string; contribution: string;
+  proofs: string[];        // имена файлов или ссылки, до 10 по 300 символов
+  submit: boolean;         // false — черновик, true — отправка комиссии
+};
+type CreditApplication = Omit<CreditApplicationInput, 'submit'> & {
+  id: string;              // UUID
+  semester: string;        // «Осень 2026»: сентябрь–январь — осень, февраль–август — весна (по Москве, при создании)
+  status: CreditStatus; statusLabel: string;
+  comment: string;         // ответ комиссии или «Заявка у комиссии…» после отправки
+  createdAt: Instant; updatedAt: Instant; submittedAt: Instant | null;
+};
+```
+
+- Сохранять и отправлять могут только студенты МИСИС (`users.from_misis`), иначе 403 `NOT_MISIS` «Перезачёт доступен только студентам МИСИС». Читать свои заявки может любой вошедший; чужие заявки — 404.
+- Поля обрезаются по краям, пустой `type` становится `null`, повторы в `proofs` убираются. `competition` и `result` до 200 символов, `contribution` до 2000. Нарушения, лишние поля и неизвестный тип — 400 `INVALID_ARGUMENT`.
+- Черновик сохраняется в любом виде, статус `draft`, комментарий очищается. При `submit: true` нужны тип, соревнование, результат и хотя бы одно подтверждение, иначе 422 `INVALID` с сообщением «Заполните: тип достижения, соревнование, …». Отправка ставит `review` и `submittedAt`.
+- Править можно статусы `draft` и `changes`; `review`, `approved`, `rejected` только читаются — 409 `LOCKED`. Статусы комиссии (`changes`, `approved`, `rejected`) и `comment` пока выставляются в базе: интерфейса комиссии и загрузки файлов нет.
+
 ## Клиентские моки и предложения
 
-Серверных маршрутов для клубных рекомендаций `GET /api/me/suggestions`, заданий (`GET /api/homeworks/{id}`, `POST /api/homeworks/{id}/submissions`), перезачёта, менторских заявок и апелляций нет. `Home.homework` и `CourseDetail.homeworks` всегда пусты, `MyCourse.openHomework` равен 0. Учебные дедлайны и оценки остаются моковыми. Подключение Education Bot требует согласования с владельцем LMS. [Задачи frontend](plans/frontend-integration.md#задачи-frontend-разработчика) · [Открытые решения](plans/api-sync.md#вопросы-к-команде)
+Серверных маршрутов для клубных рекомендаций `GET /api/me/suggestions`, заданий (`GET /api/homeworks/{id}`, `POST /api/homeworks/{id}/submissions`), менторских заявок и апелляций нет. `Home.homework` и `CourseDetail.homeworks` всегда пусты, `MyCourse.openHomework` равен 0. Учебные дедлайны и оценки остаются моковыми. Подключение Education Bot требует согласования с владельцем LMS. [Задачи frontend](plans/frontend-integration.md#задачи-frontend-разработчика) · [Открытые решения](plans/api-sync.md#вопросы-к-команде)
 
 ## Аналитика дирекции
 

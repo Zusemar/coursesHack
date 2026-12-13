@@ -5,6 +5,7 @@ import {
   getNotificationSettings, getRecommendations, getStats, removeFromPlans, setNotifications, sendRecommendationFeedback, skipOnboarding, updateEducation,
 } from './http-api.js';
 import { lastEventDay } from '../format.js';
+import { getCreditApplication, getCreditOptions, listCreditApplications, saveCreditApplication } from './http-api.js';
 
 test('планы используют согласованные маршруты и сохраняют клиентскую форму', async t => {
   const previousTelegram = globalThis.Telegram;
@@ -209,4 +210,27 @@ test('отправка отчёта принимает только даты, а
   assert.equal(options.method, 'POST');
   assert.equal(options.body, undefined);
   assert.equal(options.headers.Authorization, 'tma signed');
+});
+
+test('перезачёт: черновик создаётся POST, правка и отправка идут PUT, ошибки сохраняют код', async t => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push([path, options.method, options.body && JSON.parse(options.body)]);
+    if (path.endsWith('/locked')) return Response.json({ code: 'LOCKED', message: 'Заявка уже у комиссии, изменить её нельзя' }, { status: 409 });
+    return Response.json(options.method === 'POST' ? { id: 'new-id', status: 'draft' } : { ok: true }, { status: options.method === 'POST' ? 201 : 200 });
+  });
+  await getCreditOptions();
+  await listCreditApplications();
+  await getCreditApplication('a/b');
+  assert.deepEqual(await saveCreditApplication({ id: undefined, type: null, competition: null, result: 'Финал', contribution: '', proofs: [] }), { id: 'new-id', status: 'draft' });
+  await saveCreditApplication({ id: 'app-1', type: 'prize', competition: 'ICPC', result: '1 место', contribution: 'Код', proofs: ['diploma.pdf'] }, { submit: true });
+  await assert.rejects(saveCreditApplication({ id: 'locked' }), { status: 409, code: 'LOCKED' });
+  assert.deepEqual(calls, [
+    ['/api/credits/options', 'GET', undefined],
+    ['/api/me/credit-applications', 'GET', undefined],
+    ['/api/me/credit-applications/a%2Fb', 'GET', undefined],
+    ['/api/me/credit-applications', 'POST', { type: null, competition: '', result: 'Финал', contribution: '', proofs: [], submit: false }],
+    ['/api/me/credit-applications/app-1', 'PUT', { type: 'prize', competition: 'ICPC', result: '1 место', contribution: 'Код', proofs: ['diploma.pdf'], submit: true }],
+    ['/api/me/credit-applications/locked', 'PUT', { type: null, competition: '', result: '', contribution: '', proofs: [], submit: false }],
+  ]);
 });
