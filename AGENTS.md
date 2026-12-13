@@ -18,7 +18,7 @@ Backend и frontend находятся в одном репозитории. М�
 - `internal/domain` содержит модели, правила и продуктовые ошибки. `internal/service` реализует сценарии и определяет интерфейсы своих зависимостей.
 - `internal/repository/postgres` владеет SQL, транзакциями и проекциями чтения. Проверка вместимости и создание записи проходят под одной блокировкой. Снимок рекомендаций объединяет активности, интересы и скрытые карточки.
 - `internal/auth` проверяет Telegram initData и локальный dev-токен. `internal/httpapi` отвечает за middleware, DTO и отображение ошибок. Сборка зависимостей находится в `backend/server.go`.
-- Для локального frontend с реальным API запусти из `frontend` команду `ITAM_API_UPSTREAM=http://127.0.0.1:8080 npm start` и открой `/?api=http#/catalog`.
+- Для локального frontend с реальным API запусти из `frontend` команду `ITAM_API_UPSTREAM=http://127.0.0.1:8080 npm start` и открой `/?api=server#/catalog`.
 - [Итоговое дерево, граф зависимостей и команды проверки](docs/ARCHITECTURE.md).
 
 ## Правила

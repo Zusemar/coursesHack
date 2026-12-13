@@ -106,7 +106,7 @@ test('HTTP-справочник институтов загружается с �
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(institutes));
   const previousLocation = globalThis.location;
   t.after(() => { globalThis.location = previousLocation; });
-  globalThis.location = { search: '?api=http' };
+  globalThis.location = { search: '?api=server' };
   const api = await import('./index.js');
   assert.equal(api.listInstitutes, listInstitutes);
   assert.deepEqual(await api.listInstitutes(), institutes);
