@@ -13,12 +13,7 @@ import (
 	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
 	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/skip2/go-qrcode"
 )
-
-func checkinPNG(session, code string) ([]byte, error) {
-	return qrcode.Encode("itam-checkin:"+session+":"+code, qrcode.Medium, 512)
-}
 
 func runCheckin(ctx context.Context, cfg config.Config, args []string) error {
 	flags := flag.NewFlagSet("checkin-create", flag.ContinueOnError)
