@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   addToPlans, advanceOnboarding, completeOnboarding, getCalendar, getCalendarWindow, getCatalog, getHome, listInstitutes,
   getNotificationSettings, getRecommendations, getStats, removeFromPlans, setNotifications, sendRecommendationFeedback, skipOnboarding, updateEducation,
+  listMentorRequests, sendFeedback, sendMentorRequest,
 } from './http-api.js';
 import { lastEventDay } from '../format.js';
 import { getCreditApplication, getCreditOptions, listCreditApplications, saveCreditApplication } from './http-api.js';
@@ -233,4 +234,38 @@ test('перезачёт: черновик создаётся POST, правка
     ['/api/me/credit-applications/app-1', 'PUT', { type: 'prize', competition: 'ICPC', result: '1 место', contribution: 'Код', proofs: ['diploma.pdf'], submit: true }],
     ['/api/me/credit-applications/locked', 'PUT', { type: null, competition: '', result: '', contribution: '', proofs: [], submit: false }],
   ]);
+});
+
+test('заявки менторам и обратная связь уходят на сервер и возвращают ответ API', async t => {
+  const previousTelegram = globalThis.Telegram;
+  t.after(() => { globalThis.Telegram = previousTelegram; });
+  globalThis.Telegram = { WebApp: { initData: 'signed-test-data' } };
+
+  const created = { id: 'mr-1', mentorId: null, mentorName: null, goal: 'Выбрать направление', details: 'Не знаю, с чего начать', status: 'review', statusLabel: 'У координатора', createdAt: '2026-12-13T10:00:00Z' };
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push({ path, ...options });
+    if (path === '/api/me/mentor-requests') return Response.json([created]);
+    return Response.json(path === '/api/feedback' ? { id: 'fb-1' } : created, { status: 201 });
+  });
+  assert.deepEqual(await sendMentorRequest({ goal: created.goal, details: created.details }), created);
+  await sendMentorRequest({ mentorId: 'ilya', goal: created.goal, details: created.details });
+  assert.deepEqual(await listMentorRequests(), [created]);
+  assert.deepEqual(await sendFeedback({ type: 'appeal', text: 'Был на занятии', subject: 'Go: урок 3' }), { id: 'fb-1' });
+  await sendFeedback({ type: 'idea', text: 'Тёмная тема' });
+  assert.deepEqual(calls.map(({ path, method, body }) => [path, method, body && JSON.parse(body)]), [
+    ['/api/mentor-requests', 'POST', { mentorId: null, goal: created.goal, details: created.details }],
+    ['/api/mentor-requests', 'POST', { mentorId: 'ilya', goal: created.goal, details: created.details }],
+    ['/api/me/mentor-requests', 'GET', undefined],
+    ['/api/feedback', 'POST', { type: 'appeal', subject: 'Go: урок 3', text: 'Был на занятии' }],
+    ['/api/feedback', 'POST', { type: 'idea', subject: null, text: 'Тёмная тема' }],
+  ]);
+  assert.ok(calls.every(({ headers }) => headers.Authorization === 'tma signed-test-data'));
+});
+
+test('ошибка валидации заявки ментору передаёт сообщение сервера', async t => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ code: 'INVALID_ARGUMENT', message: 'Опишите запрос хотя бы парой предложений' }, { status: 400 }));
+  await assert.rejects(sendMentorRequest({ goal: 'Выбрать направление', details: 'мало' }),
+    { status: 400, code: 'INVALID_ARGUMENT', message: 'Опишите запрос хотя бы парой предложений' });
 });

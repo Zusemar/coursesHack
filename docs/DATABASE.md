@@ -1,6 +1,6 @@
 # PostgreSQL для ITAM.Bot
 
-PostgreSQL 17 запускается через Docker Compose, Go-сервис подключается через pgxpool, версии миграций хранит goose. Схема описана по миграциям до `00015` включительно.
+PostgreSQL 17 запускается через Docker Compose, Go-сервис подключается через pgxpool, версии миграций хранит goose. Схема описана по миграциям до `00016` включительно.
 
 | Миграция | Что добавляет |
 |---|---|
@@ -19,6 +19,7 @@ PostgreSQL 17 запускается через Docker Compose, Go-сервис 
 | `00013` | Даты и место внешнего хакатона. |
 | `00014` | События аналитики дирекции. |
 | `00015` | Коды и подтверждённые посещения сессий. |
+| `00016` | Заявки менторам и обратная связь. |
 | `00018` | Перезачёт: справочники видов достижений, соревнований и правил, заявки студентов. |
 
 [Миграции](../backend/migrations) · [Контракт API](API.md) · [План к защите](plans/api-sync.md)
@@ -134,3 +135,12 @@ PK и `UNIQUE` создают уникальные B-tree индексы. Явн
 - `credit_types` (`id` slug, `title`, `hint`, `position`), `credit_competitions` (`title`, `position`) и `credit_rules` (`position`, `text`) заполнены значениями из моков фронтенда. Учебный офис меняет их без релиза.
 - `credit_applications` содержит UUID, `user_id` со ссылкой на `users.telegram_id` (каскадное удаление), `type` со ссылкой на `credit_types` (в черновике может быть `NULL`), `competition`, `result`, `contribution`, `proofs text[]` (имена файлов или ссылки, до 10), `semester`, `status` (`draft`, `review`, `changes`, `approved`, `rejected`), `comment` комиссии и `created_at`, `updated_at`, `submitted_at`. Проверки: отправленная заявка имеет `submitted_at`; в статусе `review` заполнены тип, соревнование, результат и хотя бы одно подтверждение.
 - Сохранение идёт в транзакции: строка пользователя берётся `FOR SHARE` для проверки `from_misis`, редактируемая заявка — `FOR UPDATE`, поэтому статус комиссии не перезапишется параллельной правкой. Индексы: `(user_id, updated_at DESC)` для списка студента и частичный по `submitted_at` для очереди `review`.
+
+## Заявки менторам и обратная связь
+
+[Миграция 00016](../backend/migrations/00016_mentor_requests.sql) добавляет две таблицы. Менторы живут во встроенном справочнике `internal/httpapi/mentors.demo.json`, поэтому внешнего ключа на ментора нет: сервис проверяет ID по справочнику перед вставкой.
+
+- `mentor_requests` содержит UUID, `user_id` со ссылкой на `users.telegram_id` (каскадное удаление), `mentor_id` и `mentor_name` (оба `NULL` для подбора координатором или оба заданы), `goal`, `details` (10–2000 символов), `status` (`review`, `matched`, `declined`, по умолчанию `review`) и `created_at`. Индекс `(user_id, created_at DESC)` обслуживает `GET /api/me/mentor-requests`.
+- `feedback` содержит UUID, `user_id` (каскадное удаление), `type` (`idea`, `bug`, `appeal`), необязательный `subject` (1–300 символов), `text` (5–2000 символов) и `created_at` с индексом по времени для разбора обращений.
+
+Вставка выполняет upsert пользователя и INSERT в одной транзакции.

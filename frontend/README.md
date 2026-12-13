@@ -39,7 +39,7 @@ npm start
 | — | Курс ITAM Education: прогресс, задания, ближайшие уроки, прошедшие уроки, запись на весь курс | `#/course/:id` |
 | — | Задание: срок, описание, отправка ответа, статус и оценка | `#/homework/:id` |
 | — | Перезачёт: мои заявки со статусами, правила; форма из трёх шагов (тип, соревнование и результат, подтверждения), черновик или отправка комиссии | `#/credits`, `#/credits/new`, `#/credits/:id` |
-| — | Менторство ITAM.Alumni: «опишите запрос — подберём», фильтр по направлению, менторы; карточка ментора и заявка | `#/mentors`, `#/mentor/:id`, `#/mentor-request/:id?` |
+| — | Менторство ITAM.Alumni: «опишите запрос — подберём», фильтр по направлению, менторы; карточка ментора и заявка. В HTTP профили демо, заявка уходит координатору (`POST /api/mentor-requests`), статус последней — плашкой на экране и в профиле | `#/mentors`, `#/mentor/:id`, `#/mentor-request/:id?` |
 | — | Статистика: период, тепловая карта «Активность» (посещения, записи, сданные задания и заявки по дням), темы, форматы. В демо — посещения, часы, достижения, история; в HTTP — записи, курсы, планы и действия по дням, посещения и история | `#/stats` |
 | 07 | Клуб и переход в чат | `#/club/:id` |
 | 08 | Главная для участника: ближайшее занятие и «Подобрали для вас» | `#/` после записи |
@@ -116,7 +116,7 @@ ITAM_API_UPSTREAM=http://127.0.0.1:8080 npm start
 
 Открой `http://127.0.0.1:5173/?api=server#/catalog` для гостевой проверки. Для личных действий открой `?api=server` в Telegram Mini App через HTTPS. При размещении проксируй `/api/` на backend с того же origin. Подтверждённый новый аккаунт увидит выбор интересов и затем место учёбы. Сервер запоминает шаг. После завершения открывается исходная карточка или главная, при пропуске обоих шагов без диплинка — каталог. Вуз можно изменить в профиле.
 
-В HTTP доступны менторы (список, фильтр, демонстрационные профили без отправки заявок), главная, рекомендации со скрытием и возвратом, карточки активностей, клубов и курсов, запись, планы, «Мои курсы», профиль, расписание и перезачёт (заявки студентов МИСИС: черновик, отправка, статусы комиссии; подтверждения — имена файлов или ссылки). Для календарной сетки длиннее 31 дня frontend объединяет несколько HTTP-запросов. Личная статистика в HTTP строится по записям, курсам, планам и подтверждённым посещениям. Учебные задания и заявки менторам доступны в маркированном деморежиме. Проверки адаптера запускаются командой `node --test src/api/http-api.test.js` из `frontend`.
+В HTTP доступны менторы (список, фильтр, демонстрационные профили, заявка на подбор ментора и статус заявки), обратная связь из профиля, главная, рекомендации со скрытием и возвратом, карточки активностей, клубов и курсов, запись, планы, «Мои курсы», профиль, расписание и перезачёт (заявки студентов МИСИС: черновик, отправка, статусы комиссии; подтверждения — имена файлов или ссылки). Для календарной сетки длиннее 31 дня frontend объединяет несколько HTTP-запросов. Личная статистика в HTTP строится по записям, курсам, планам и подтверждённым посещениям. Учебные задания доступны в маркированном деморежиме. Проверки адаптера запускаются командой `node --test src/api/http-api.test.js` из `frontend`.
 
 ## Какие данные нужны от API
 
@@ -152,15 +152,15 @@ ITAM_API_UPSTREAM=http://127.0.0.1:8080 npm start
 | `getCreditOptions()` | `GET /api/credits/options` | `{ types, competitions, fromVisits, rules, statuses }` |
 | `listCreditApplications()` / `getCreditApplication(id)` | `GET /api/me/credit-applications`, `GET /api/me/credit-applications/:id` | `CreditApplication[]` / `CreditApplication` |
 | `saveCreditApplication(draft, { submit })` | `POST /api/me/credit-applications` или `PUT /api/me/credit-applications/:id` с `{ type, competition, result, contribution, proofs, submit }` | `CreditApplication`; `submit: true` → статус `review`; только студенты МИСИС |
-| `getMentorProgram()` | `GET /api/mentors/program` | `{ title, about, steps, directions, goals }` |
+| `getMentorProgram()` | `GET /api/mentors/program` | `{ title, about, steps, directions, goals }` (сервер добавляет `isDemo`) |
 | `listMentors({ query, direction })` / `getMentor(id)` | `GET /api/mentors?q=&direction=`, `GET /api/mentors/:id` | `Mentor[]` / `Mentor` |
-| `sendMentorRequest({ mentorId, goal, details })` | `POST /api/mentor-requests` (`mentorId: null` — подбор координатором) | `MentorRequest` |
-| `listMentorRequests()` | `GET /api/me/mentor-requests` | `MentorRequest[]` |
+| `sendMentorRequest({ mentorId, goal, details })` | `POST /api/mentor-requests` (`mentorId: null` — подбор координатором; `goal` из `program.goals`, `details` 10–2000 символов) | `MentorRequest` `{ id, mentorId, mentorName, goal, details, status, statusLabel, createdAt }`, `201` |
+| `listMentorRequests()` | `GET /api/me/mentor-requests` | `MentorRequest[]`, новые первыми |
 | `addToPlans(id)` / `removeFromPlans(id)` | `PUT` / `DELETE /api/activities/{activityId}/saved/me` | Адаптер возвращает `{ activityId, planned }` из серверных ответов `SavedActivity` и `{ ok: true }` |
 | `advanceOnboarding()` | `PUT /api/me/onboarding/step` с `{"step":"interests"}` | `User` |
 | `completeOnboarding({ interests, fromMisis, university })` | `PUT /api/me/onboarding` | `User` |
 | `updateEducation({ fromMisis, university })` | `PUT /api/me/education` | `User` |
-| `sendFeedback({ type, text, subject })` | `POST /api/feedback` (`type: idea \| bug \| appeal`) | `Feedback` |
+| `sendFeedback({ type, text, subject })` | `POST /api/feedback` (`type: idea \| bug \| appeal`, `text` 5–2000 символов, `subject` до 300 или `null`) | `Feedback` `{ id, type, subject, text, createdAt }`, `201` |
 
 Секция `course` использует ID курсов для ссылок на `#/course/:id`. Сервер возвращает `wins: null` и `teamFinder: null` при отсутствии подтверждённых данных. Для неизвестной активности сервер возвращает `404 NOT_FOUND` также в маршруте `similar`; экран показывает состояние «Занятие не найдено». Поля серверных ответов описаны в [контракте API](../docs/API.md#первый-срез-каталог-и-карточки).
 
