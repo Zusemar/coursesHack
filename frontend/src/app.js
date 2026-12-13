@@ -1,3 +1,4 @@
+import { clubLogoUrl, courseCover, warmCatalogArt } from './catalog-art.js';
 import { checkinOptions, parseCheckinQR } from './checkin.js';
 import { reportForm, bindReport } from './report.js';
 import * as api from './api/index.js';
@@ -75,7 +76,7 @@ function back() {
 
 // Шапка как в ITAM.Bot: логотип и кнопка «Чекин», которая открывает выбор занятия.
 const checkinButton = !guest ? `<button class="checkin-btn" type="button" data-action="checkin">${icons.qr(20)}<span>Чекин</span></button>` : '';
-const mainBar = () => `<header class="bar"><a class="logo" href="${mainRoute}" data-tab aria-label="${guest ? 'ITAM, в каталог' : 'ITAM, на главную'}"><img src="https://itatmisis.ru/images/itam.svg" alt="" width="70" height="22"></a>${checkinButton}</header>`;
+const mainBar = () => `<header class="bar"><a class="logo" href="${mainRoute}" data-tab aria-label="${guest ? 'ITAM, в каталог' : 'ITAM, на главную'}"><img src="./assets/catalog/itam.svg" alt="" width="70" height="22"></a>${checkinButton}</header>`;
 const innerBar = (label = 'ITAM') => `<header class="bar"><button class="bar-back" type="button" data-action="back">${icons.arrowLeft(22)}<span>${esc(label)}</span></button>${checkinButton}</header>`;
 // Первый аргумент — раздел; капс-надзаголовком он больше не выводится, заголовок и так говорит, где ты.
 const pageHead = (_section, title, subtitle = '') => `
@@ -119,22 +120,35 @@ function place(session, { short = false } = {}) {
   return `${session.building}, ауд. ${session.room}`;
 }
 
-// Обложки в духе itatmisis.ru: у клубов — их настоящие логотипы с сайта ITAM,
-// у остальных — первая буква темы цветом направления на тёмной плашке.
-const CLUB_LOGO = { 'design-club': 'design', 'hack-club': 'hackClub', 'ai-club': 'AI', 'gamedev-club': 'gamedev', 'robotics-club': 'robo', 'acm-club': 'acm', 'ctf-club': 'ctf' };
-const clubLogo = (id, className = 'club-logo') => (CLUB_LOGO[id] ? `<img class="${className}" src="https://itatmisis.ru/images/${CLUB_LOGO[id]}.svg" alt="" loading="lazy">` : '');
-const monogram = item => `<span class="monogram">${esc((item.topic || item.title || '').trim().slice(0, 1))}</span>`;
-// У курсов ITAM Education — их настоящие обложки с edu.itatmisis.ru.
-const courseCover = (item, className = 'cover-img') => (item.cover ? `<img class="${className}" src="${esc(item.cover)}" alt="" loading="lazy">` : '');
-// Обложки квадратные, а карточки широкие: показываем картинку целиком, по бокам — её размытая копия.
-const fitCover = src => `<span class="cover-fit"><img class="cover-bg" src="${esc(src)}" alt="" loading="lazy" aria-hidden="true"><img class="cover-main" src="${esc(src)}" alt="" loading="lazy"></span>`;
-const cover = item => courseCover(item) || clubLogo(item.id) || monogram(item);
+function clubLogo(id, className = 'club-logo') {
+  const src = clubLogoUrl(id);
+  return src ? `<img class="${className}" src="${src}" alt="">` : '';
+}
+
+// До загрузки или при ошибке остаётся видна подпись. Логотипы могут быть прозрачными.
+root.addEventListener('load', event => {
+  if (event.target.matches('.thumb .club-logo, .thumb .cover-img, .cover-main')) event.target.parentElement?.classList.add('art-ready');
+}, true);
+
+function fitCover(src, label) {
+  return `<span class="cover-fit">
+    <span class="cover-word" aria-hidden="true">${esc(label)}</span>
+    <img class="cover-bg" src="${esc(src)}" alt="" aria-hidden="true">
+    <img class="cover-main" src="${esc(src)}" alt="">
+  </span>`;
+}
+
 const pills = list => `<span class="pills">${list.filter(Boolean).map(text => `<span class="pill">${esc(text)}</span>`).join('')}</span>`;
 
 const demoMark = item => !api.isMock && item.isDemo ? '<span class="demo-tag">демо</span>' : '';
 
 function thumb(item) {
-  return `<span class="thumb ${esc(item.color)} ${CLUB_LOGO[item.id] ? 'logo' : ''} ${item.cover ? 'photo' : ''}">${cover(item)}</span>`;
+  const photo = courseCover(item.id) || item.cover;
+  const image = photo ? `<img class="cover-img" src="${esc(photo)}" alt="">` : clubLogo(item.id);
+  const letter = (item.topic || item.title || '').trim().slice(0, 1);
+  return `<span class="thumb ${esc(item.color)} ${photo ? 'photo' : ''}">
+    <span class="monogram" aria-hidden="true">${esc(letter)}</span>${image}
+  </span>`;
 }
 
 // У событий с датой слева плитка даты, у клубов и стажировок — обложка.
@@ -208,9 +222,10 @@ function section(title, { more, href, count } = {}) {
 
 // Карточка курса с настоящей обложкой — в каталоге и на главной.
 function courseCard(item) {
+  const photo = courseCover(item.id) || item.cover;
   return `
     <a class="course" href="#/course/${esc(item.id)}">
-      <span class="course-art ${esc(item.color)} ${item.cover ? 'photo' : ''}">${item.cover ? fitCover(item.cover) : `<span class="cover-word">${esc(item.topic)}</span>`}</span>
+      <span class="course-art ${esc(item.color)} ${photo ? 'photo' : ''}">${photo ? fitCover(photo, item.topic || item.title) : `<span class="cover-word">${esc(item.topic)}</span>`}</span>
       <span class="course-body"><strong>${esc(item.title)}</strong><small>${join([item.level, item.topic])}</small>${courseStatus(item)}${demoMark(item)}</span>
     </a>`;
 }
@@ -225,10 +240,10 @@ function recCard(rec) {
   recCache.set(item.id, rec);
   const reason = rec.reasons[0];
   // Обложка как пост ITAM: тёмная со свечением; у урока курса — настоящая обложка, если она пришла.
-  const photo = item.cover || item.course?.cover;
+  const photo = item.cover || courseCover(item.course?.id ?? item.courseId) || item.course?.cover;
   const art = photo
-    ? fitCover(photo)
-    : clubLogo(item.id, 'pick-logo');
+    ? fitCover(photo, item.course?.title || item.title)
+    : clubLogo(item.clubId ?? item.id, 'pick-logo');
   return `
     <article class="pick">
       <a class="pick-link" href="#/activity/${esc(item.id)}">
@@ -334,17 +349,70 @@ function featureCard(item) {
       : closes || seats ? `<span class="hero-note">${esc(closes || seats)}</span>` : '';
   const [kind] = (item.eyebrow ?? '').split(' / ');
   const cover = item.cover
-    ? `<img class="feature-cover" src="${esc(item.cover)}" alt="">`
+    ? `<img class="feature-cover" draggable="false" src="${esc(item.cover)}" alt="">`
     : `<span class="feature-cover feature-art ${esc(item.color ?? 'lavender')}" aria-hidden="true"><span>${esc(kind || 'Событие')}</span><b>${esc(dateSpan(s))}</b></span>`;
   const when = isMultiDay(s) ? dateSpan(s) : `${capitalize(dayLabel(s.startsAt))}, ${time(s.startsAt)}`;
   return `
-    <a class="feature" href="#/activity/${esc(item.id)}">
+    <a class="feature" draggable="false" href="#/activity/${esc(item.id)}">
       ${cover}
       <span class="feature-body">
         <strong class="feature-title">${esc(item.title)}</strong>
         <span class="feature-meta"><small>${join([when, place(s, { short: true })])}</small>${note}</span>
       </span>
     </a>`;
+}
+
+function featureCarousel(cards) {
+  if (!cards.length) return '';
+  const controls = cards.length > 1 ? `
+    <button class="feature-step prev" type="button" aria-label="Предыдущее событие" aria-controls="home-features" hidden>${icons.chevronLeft(17)}</button>
+    <button class="feature-step next" type="button" aria-label="Следующее событие" aria-controls="home-features">${icons.chevronRight(17)}</button>
+    <div class="feature-dots" aria-hidden="true">
+      ${cards.map((_, i) => `<span class="${i === 0 ? 'current' : ''}"></span>`).join('')}
+    </div>
+    <span class="sr-only" aria-live="polite" aria-atomic="true">Событие 1 из ${cards.length}</span>` : '';
+  return `${pageHead('', 'Скоро')}
+    <section class="feature-carousel" aria-label="Скоро">
+      <div class="features" id="home-features">${cards.join('')}</div>
+      ${controls}
+    </section>`;
+}
+
+function bindFeatureCarousel(carousel) {
+  const track = carousel.querySelector('.features');
+  const prev = carousel.querySelector('.prev');
+  const next = carousel.querySelector('.next');
+  const dots = carousel.querySelectorAll('.feature-dots span');
+  const status = carousel.querySelector('[aria-live]');
+  let current = 0;
+  function update() {
+    if (!track.clientWidth) return;
+    const index = Math.max(0, Math.min(dots.length - 1, Math.round(track.scrollLeft / track.clientWidth)));
+    if (index === current) return;
+    dots[current].classList.remove('current');
+    dots[index].classList.add('current');
+    current = index;
+    prev.hidden = index === 0;
+    next.hidden = index === dots.length - 1;
+    status.textContent = `Событие ${index + 1} из ${dots.length}`;
+  }
+  function move(delta) {
+    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    track.scrollTo({ left: (current + delta) * track.clientWidth, behavior });
+  }
+  track.addEventListener('scroll', update, { passive: true });
+  prev.addEventListener('click', () => move(-1));
+  next.addEventListener('click', () => move(1));
+  carousel.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const delta = event.key === 'ArrowLeft' ? -1 : 1;
+    const slide = track.children[current + delta];
+    if (slide) {
+      slide.focus({ preventScroll: true });
+      move(delta);
+    }
+  });
 }
 
 async function renderHome(token) {
@@ -355,7 +423,7 @@ async function renderHome(token) {
   // Как в ITAM.Bot: наверху — крупные события ITAM каруселью. Нет крупных событий — блока нет.
   const highlights = home.highlights ?? (home.highlight ? [home.highlight] : []);
   const cards = highlights.filter(item => item.session).map(featureCard);
-  const soon = cards.length ? `${pageHead('', 'Скоро')}<div class="features ${cards.length > 1 ? 'many' : ''}" id="home-features">${cards.join('')}</div>` : '';
+  const soon = featureCarousel(cards);
   const nextLesson = upcoming?.session
     ? `<h2>Ближайшее занятие</h2><div class="rows">${row({ href: `#/activity/${upcoming.id}`, item: upcoming, title: upcoming.title })}</div>` : '';
 
@@ -380,6 +448,7 @@ async function renderHome(token) {
     ${home.homework.length ? `<h2>Задания</h2><div class="rows">${home.homework.map(homeworkRow).join('')}</div>` : ''}
     ${courses}
     ${fresh}`);
+  if (cards.length > 1) bindFeatureCarousel(root.querySelector('.feature-carousel'));
 }
 
 // ---------- 02 Каталог ----------
@@ -1226,6 +1295,7 @@ async function renderCourse(id, token) {
   if (token !== ui.token) return;
   if (!course) return page(`${innerBar()}<p class="empty">Курс не найден.</p>`, { inner: true });
   trackSignal('course', id, 'view');
+  const photo = courseCover(id) || course.cover;
   const upcoming = course.lessons.filter(item => item.session && new Date(item.session.endsAt) > new Date());
   const pct = course.progress.total ? Math.round((course.progress.done / course.progress.total) * 100) : 0;
 
@@ -1239,8 +1309,8 @@ async function renderCourse(id, token) {
 
   page(`
     ${innerBar()}
-    <div class="poster ${esc(course.color)} ${course.cover ? 'photo' : ''}">
-      ${course.cover ? `<span class="poster-media">${fitCover(course.cover)}</span>` : ''}
+    <div class="poster ${esc(course.color)} ${photo ? 'photo' : ''}">
+      ${photo ? `<span class="poster-media">${fitCover(photo, course.title)}</span>` : ''}
       ${pills(['Курс', course.semester, countLabel(course.progress.total, 'урок', 'урока', 'уроков')])}
       <h1 class="poster-title">${esc(course.title)} ${demoMark(course)}</h1>
     </div>
@@ -1687,7 +1757,7 @@ async function renderWelcome(token, { user: currentUser, destination } = {}) {
   page(`
     <form class="welcome form" id="welcome-form" novalidate data-step="1">
       <header class="welcome-top">
-        <img class="welcome-logo" src="https://itatmisis.ru/images/itam.svg" alt="ITAM" width="64" height="20">
+        <img class="welcome-logo" src="./assets/catalog/itam.svg" alt="ITAM" width="64" height="20">
         <button class="welcome-back" type="button" data-back>${icons.chevronLeft(18)}Назад</button>
         <span class="welcome-progress" aria-hidden="true"><i></i><i></i></span>
       </header>
@@ -1893,7 +1963,7 @@ async function render() {
 
 // Горизонтальные ряды (чипы, карусели) мышью: колесо над рядом чипов листает его вбок,
 // любой ряд можно тащить. Пальцем всё листается само.
-const H_TRACKS = '.chips:not(.wrap), .picks, .courses:not(.grid)';
+const H_TRACKS = '.chips:not(.wrap), .picks, .courses:not(.grid), .features';
 root.addEventListener('wheel', event => {
   const track = event.target.closest('.chips:not(.wrap)');
   if (!track || track.scrollWidth <= track.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
@@ -1922,7 +1992,12 @@ window.addEventListener('pointerup', () => {
   drag = null;
   track.classList.remove('dragging');
   // Отпустили после перетаскивания — это не клик по карточке или чипу.
-  if (moved) track.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); }, { capture: true, once: true });
+  if (moved) {
+    const preventDragClick = event => { event.preventDefault(); event.stopPropagation(); };
+    track.addEventListener('click', preventDragClick, { capture: true, once: true });
+    // Если отпускание мыши не породило click, следующий осознанный клик должен сработать.
+    setTimeout(() => track.removeEventListener('click', preventDragClick, true), 0);
+  }
 });
 // Затухание у края ряда чипов, пока справа есть что листать.
 const markChipEdges = track => track.classList.toggle('more-right', track.scrollLeft + track.clientWidth < track.scrollWidth - 4);
@@ -2013,6 +2088,7 @@ root.addEventListener('keydown', event => {
 window.addEventListener('hashchange', render);
 initTelegram();
 if (!applyStartParam()) render();
+warmCatalogArt();
 
 function trackSignal(entity, id, action) {
   if (!api.isMock && !guest) api.recordSignal(entity, id, action).catch(() => {});

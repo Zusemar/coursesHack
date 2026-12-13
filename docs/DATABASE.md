@@ -28,6 +28,8 @@ PostgreSQL 17 запускается через Docker Compose, Go-сервис 
 
 ## Каталог
 
+Обложки курсов и логотипы клубов хранятся в `frontend/assets/catalog/`. Клиент находит их по `courses.id` и `clubs.id` через `frontend/src/catalog-art.js`. Для постеров событий в «Скоро» используется `activities.cover_url`. При отсутствии постера карточка показывает вид события и даты.
+
 | Таблица | Столбцы и ключи | Ограничения и назначение |
 |---|---|---|
 | `clubs` | `id text PK`; `title, eyebrow, summary, about, art, color text NOT NULL`; `topic, chat_label, chat_url text NULL`; `tags text[] NOT NULL DEFAULT '{}'`; `published_at timestamptz NULL`; `is_demo boolean NOT NULL DEFAULT false` | Самостоятельная сущность сообщества. Ссылка на чат заполняется после проверки, ближайшая встреча вычисляется из активностей клуба. |

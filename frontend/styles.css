@@ -779,7 +779,7 @@ h2, .section-head { margin-top: 18px; }
 .poster { min-height: 220px; }
 .hero::after, .poster::after {
   position: absolute; right: 20px; bottom: 22px; width: 40px; height: 13px;
-  background: url(https://itatmisis.ru/images/itam.svg) no-repeat right / contain; opacity: .7; content: '';
+  background: url(./assets/catalog/itam.svg) no-repeat right / contain; opacity: .7; content: '';
 }
 .poster.club::after { content: none; }
 .pills { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -827,11 +827,14 @@ h2, .section-head { margin-top: 18px; }
 .date-tile.span strong { font-size: .9375rem; white-space: nowrap; }
 .date-tile span { margin-top: 2px; color: var(--muted); font-size: .75rem; font-weight: 500; }
 
-.thumb { width: 42px; height: 42px; border-radius: 12px; background: var(--card-2) !important; box-shadow: none; }
+.thumb { grid-template: minmax(0, 1fr) / minmax(0, 1fr); width: 42px; height: 42px; border-radius: 12px; background: var(--card-2) !important; box-shadow: none; }
 .thumb.icon, .thumb.history { background: none !important; color: var(--accent-text); }
 .thumb.history { color: var(--success); }
 .monogram { color: var(--accent-text); font-size: 1.125rem; font-weight: 600; }
-.thumb.logo img { width: 80%; height: 60%; object-fit: contain; }
+.thumb .club-logo { width: 80%; height: 60%; object-fit: contain; }
+.thumb .monogram, .thumb .club-logo, .thumb .cover-img { grid-area: 1 / 1; }
+.thumb:not(.art-ready) :is(.club-logo, .cover-img), .cover-fit:not(.art-ready) img { visibility: hidden; }
+.thumb.art-ready .monogram, .cover-fit.art-ready .cover-word { visibility: hidden; }
 .thumb .art { display: none; }
 
 /* Подборка */
@@ -1020,7 +1023,9 @@ dialog.sheet { background: var(--card); box-shadow: none; }
 /* Обложки курсов квадратные, карточки широкие. Картинку «расширяем»: под ней та же картинка,
    растянутая по ширине и размытая, а края самой картинки плавно растворяются в этом фоне. */
 .course-art.photo, .pick-cover.photo { position: relative; }
-.cover-fit { position: absolute; inset: 0; display: block; overflow: hidden; background: #0a090b; }
+.cover-fit { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; background: #0a090b; }
+.cover-fit:not(.art-ready) { background: radial-gradient(ellipse at top right, #463c78, #18171a); }
+.cover-fit .cover-word { text-align: center; padding: 10px; overflow-wrap: anywhere; }
 .cover-fit .cover-bg { position: absolute; inset: -20% -10%; width: 120%; height: 140%; object-fit: fill; filter: blur(22px) saturate(1.1) brightness(.9); }
 .cover-fit .cover-main {
   position: absolute; top: 0; left: 50%; height: 100%; width: auto; max-width: none; aspect-ratio: 1; transform: translateX(-50%);
@@ -1036,26 +1041,55 @@ dialog.sheet { background: var(--card); box-shadow: none; }
   background: #ffc7661f; color: #ffd28a; font-size: .8125rem; font-weight: 500;
 }
 
-/* Главное событие с постером, как в ITAM.Bot: постер целиком сверху, под ним дата, место и метка. */
-.feature { display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-cover, 24px); background: var(--card); color: inherit; text-decoration: none; }
+/* «Скоро». Слайд занимает всю ширину Mini App, текст выровнен по полям страницы. */
+.feature-carousel {
+  position: relative;
+  margin-inline: calc(-1 * var(--pad));
+  background: var(--card);
+  --cover-ratio: 2.1;
+}
+.features {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.features::-webkit-scrollbar { display: none; }
+.feature {
+  display: flex; flex: 0 0 100%; min-width: 0; flex-direction: column;
+  scroll-snap-align: start; scroll-snap-stop: always;
+  color: inherit; text-decoration: none;
+}
 .feature:active { background: var(--hover); }
-.feature-cover { display: block; width: 100%; height: auto; aspect-ratio: 800 / 467; object-fit: cover; background: #18171a; }
-.feature-body { display: grid; justify-items: start; gap: 6px; padding: 14px 16px 16px; }
-.feature-body .pills { margin-bottom: 4px; }
-.feature-body .pill { background: var(--faint); }
-.feature-title { font-size: 1.3125rem; font-weight: 600; line-height: 1.2; letter-spacing: -.015em; }
-.feature-body small { color: var(--muted); font-size: .875rem; }
-.feature .hero-note { margin-top: 6px; }
-/* Страница события с постером: картинка целиком, без обрезки. */
-.poster.photo .poster-image { display: block; width: 100%; height: auto; }
-/* Компактнее: постер ниже, под ним одна строка названия и одна строка с датой и меткой. */
-.feature { border-radius: var(--r-group, 16px); }
-.feature-cover { aspect-ratio: 2.1; object-position: center top; }
-.feature-body { gap: 4px; padding: 10px 14px 12px; justify-items: stretch; }
-.feature-title { overflow: hidden; font-size: 1rem; white-space: nowrap; text-overflow: ellipsis; }
+.feature-cover {
+  display: block; width: 100%; aspect-ratio: var(--cover-ratio); object-fit: cover;
+  object-position: center top; background: #18171a;
+}
+.feature-body { display: grid; gap: 6px; padding: 12px var(--pad) 14px; }
+.feature-title { font-size: 1.0625rem; font-weight: 600; line-height: 1.25; letter-spacing: -.015em; overflow-wrap: anywhere; }
 .feature-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .feature-meta small { color: var(--muted); font-size: .8125rem; }
 .feature .hero-note { margin-top: 0; padding: 3px 10px; font-size: .75rem; }
+.feature-step {
+  position: absolute; top: 0; margin-top: calc(50% / var(--cover-ratio)); transform: translateY(-50%);
+  width: 44px; height: 44px; padding: 6px; background: none; border: none; color: white;
+}
+.feature-step[hidden] { display: none; }
+.feature-step.prev { left: 4px; }
+.feature-step.next { right: 4px; }
+.feature-step svg {
+  display: block; width: 32px; height: 32px; padding: 7px; border-radius: 50%;
+  background: #10101599; box-shadow: inset 0 0 0 1px #ffffff38; backdrop-filter: blur(8px);
+}
+.feature-step:active svg { background: #101015dc; }
+.feature-dots { display: flex; justify-content: center; align-items: center; gap: 6px; padding-bottom: 12px; }
+.feature-dots span { width: 6px; height: 6px; border-radius: 4px; background: #ffffff40; }
+.feature-dots .current { width: 20px; background: var(--accent-text); }
+@media (prefers-reduced-motion: no-preference) {
+  .feature-dots span { transition: width .18s ease, background-color .18s ease; }
+}
+.poster.photo .poster-image { display: block; width: 100%; height: auto; }
 
 /* Подборка: подпись, по каким интересам она собрана. */
 .recs-note { margin: -4px 0 10px; color: var(--muted); font-size: .8125rem; line-height: 1.4; }
@@ -1065,12 +1099,7 @@ dialog.sheet { background: var(--card); box-shadow: none; }
 .rec-tag { display: flex; align-items: center; gap: 4px; margin-bottom: 2px; color: var(--accent-text, #b3aaf0); font-size: .75rem; line-height: 1.3; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rec-tag svg { flex: none; }
 
-/* «Скоро»: несколько крупных событий — карусель, одно — на всю ширину. */
-.features { display: grid; gap: 12px; }
-.features.many { display: flex; margin: 0 calc(-1 * var(--pad, 16px)); padding: 0 var(--pad, 16px); overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 var(--pad, 16px); scrollbar-width: none; }
-.features.many::-webkit-scrollbar { display: none; }
-.features.many .feature { flex: 0 0 86%; scroll-snap-align: start; }
-.feature-art { display: flex; flex-direction: column; justify-content: space-between; padding: 14px 16px; background: radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--tone) 70%, transparent) 0%, transparent 60%), linear-gradient(135deg, #1d1b22, #121114); }
+.feature-art { display: flex; flex-direction: column; justify-content: space-between; padding: 16px var(--pad); background: radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--tone) 70%, transparent) 0%, transparent 60%), linear-gradient(135deg, #1d1b22, #121114); }
 .feature-art span { align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.1); font-size: .75rem; font-weight: 600; }
 .feature-art b { font-size: 1.75rem; line-height: 1; letter-spacing: -.02em; }
 

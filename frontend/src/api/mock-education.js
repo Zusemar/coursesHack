@@ -1,3 +1,5 @@
+import { courseCover } from '../catalog-art.js';
+
 // Демо-данные для учёбы, перезачёта и менторства.
 // Курсы и устройство уроков и заданий повторяют образовательную платформу ITAM Education
 // (edu.itatmisis.ru, уведомления — @itatmisis_edu_bot). Даты, задания, оценки и заявки — демонстрационные.
@@ -11,7 +13,7 @@ export const education = {
   courses: [
     {
       id: 'product-design',
-      cover: 'https://edu.itatmisis.ru/files/courses/593c259b-7a2e-4ebd-95d6-3a7a0ae041ed/cover.png',
+      cover: courseCover('product-design'),
       title: 'Продуктовый дизайн',
       topic: 'Дизайн',
       level: 'С нуля',
@@ -32,7 +34,7 @@ export const education = {
     },
     {
       id: 'backend-golang',
-      cover: 'https://edu.itatmisis.ru/files/courses/4b18ea76-686c-4530-bbeb-35af34ca25a7/cover.png',
+      cover: courseCover('backend-golang'),
       title: 'Бэкенд на Golang',
       topic: 'Backend',
       level: 'Нужна база программирования',
@@ -52,7 +54,7 @@ export const education = {
     },
     {
       id: 'frontend',
-      cover: 'https://edu.itatmisis.ru/files/courses/c82c0f30-f77c-47bd-ac39-426b55a4d00f/cover.png',
+      cover: courseCover('frontend'),
       title: 'Frontend',
       topic: 'Фронтенд',
       level: 'С нуля',
@@ -73,7 +75,7 @@ export const education = {
     },
     {
       id: 'classic-ml',
-      cover: 'https://edu.itatmisis.ru/files/courses/fdbb3941-d489-4132-b5b4-5a0e0965a7ee/cover.png',
+      cover: courseCover('classic-ml'),
       title: 'Classic ML',
       topic: 'ML',
       level: 'Нужен Python',
@@ -107,7 +109,7 @@ export const education = {
     // Ниже — остальные курсы осени 2026 с edu.itatmisis.ru: названия и обложки настоящие, описания и расписание демонстрационные.
     {
       id: '3d-game-art',
-      cover: 'https://edu.itatmisis.ru/files/courses/c7e8f50c-65ae-4486-8f2f-1f79a7fbafc9/cover.png',
+      cover: courseCover('3d-game-art'),
       title: '3D Game Art',
       topic: 'Геймдев',
       level: 'С нуля',
@@ -127,7 +129,7 @@ export const education = {
     },
     {
       id: 'advanced-golang',
-      cover: 'https://edu.itatmisis.ru/files/courses/c86eebdc-d57b-425f-9b3c-d12373f7329e/cover.png',
+      cover: courseCover('advanced-golang'),
       title: 'Advanced Golang',
       topic: 'Backend',
       level: 'Нужна база Go',
@@ -146,7 +148,7 @@ export const education = {
     },
     {
       id: 'ctf',
-      cover: 'https://edu.itatmisis.ru/files/courses/5a1c9ac3-b154-4848-9941-1db607232b35/cover.png',
+      cover: courseCover('ctf'),
       title: 'CTF Crash Course',
       topic: 'Безопасность',
       level: 'С нуля',
@@ -166,7 +168,7 @@ export const education = {
     },
     {
       id: 'flutter',
-      cover: 'https://edu.itatmisis.ru/files/courses/4cfdcf0a-e3c2-476b-b681-bb837c95f613/cover.png',
+      cover: courseCover('flutter'),
       title: 'Flutter',
       topic: 'Мобильная разработка',
       level: 'Нужна база программирования',
@@ -185,7 +187,7 @@ export const education = {
     },
     {
       id: 'touchdesigner',
-      cover: 'https://edu.itatmisis.ru/files/courses/286501a3-3e89-44f4-94a4-d3bb7ac5cd68/cover.png',
+      cover: courseCover('touchdesigner'),
       title: 'TouchDesigner',
       topic: 'Дизайн',
       level: 'С нуля',
@@ -204,7 +206,7 @@ export const education = {
     },
     {
       id: 'analytics',
-      cover: 'https://edu.itatmisis.ru/files/courses/9284243c-944b-424c-9ab1-94a9dcb05d18/cover.png',
+      cover: courseCover('analytics'),
       title: 'Аналитика',
       topic: 'Аналитика',
       level: 'С нуля',
@@ -225,7 +227,7 @@ export const education = {
     },
     {
       id: 'graphic-design',
-      cover: 'https://edu.itatmisis.ru/files/courses/07c6b141-6b81-4596-bd36-de14e5a059da/cover.png',
+      cover: courseCover('graphic-design'),
       title: 'Графический дизайн',
       topic: 'Дизайн',
       level: 'С нуля',

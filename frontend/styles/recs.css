@@ -23,7 +23,7 @@
 }
 .pick-cover::after {
   position: absolute; right: 14px; bottom: 14px; width: 34px; height: 11px;
-  background: url(https://itatmisis.ru/images/itam.svg) no-repeat right / contain; opacity: .6; content: '';
+  background: url(../assets/catalog/itam.svg) no-repeat right / contain; opacity: .6; content: '';
 }
 .pick-cover.photo { background: #0a090b; }
 .pick-cover.photo::after { content: none; }
