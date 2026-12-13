@@ -133,6 +133,7 @@ export const sendFeedback = ({ type, text, subject = null }) => request('/api/fe
 export const sendAnalytics = (from, to) =>
   request(`/api/directorate/analytics/send?${new URLSearchParams({ from, to })}`, { method: 'POST' });
 
+export const listCheckinOptions = () => request('/api/me/checkin-options');
 export const checkIn = ({ sessionId, code }) => request('/api/checkins', { method: 'POST', body: { sessionId, code } });
 export const listAttendances = () => request('/api/me/attendances');
 

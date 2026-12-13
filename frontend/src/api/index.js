@@ -10,7 +10,7 @@ export const {
   getMe, listInstitutes, listInterestOptions, setInterests, getCatalog, getActivity, getSimilar, getClub, getCourse, getHomework, submitHomework,
   register, cancelRegistration, enroll, leaveCourse, listMyCourses, addToPlans, removeFromPlans,
   getCalendar, getHome, getRecommendations, sendRecommendationFeedback, completeOnboarding, updateEducation,
-  checkIn, listAttendances, getStats, getNotificationSettings, setNotifications,
+  checkIn, listCheckinOptions, listAttendances, getStats, getNotificationSettings, setNotifications,
 } = isMock ? mock : http;
 
 export const { advanceOnboarding, skipOnboarding } = http;

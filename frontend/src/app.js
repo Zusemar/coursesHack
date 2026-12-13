@@ -765,20 +765,18 @@ function agenda(days, items, deadlines, { emptyText } = {}) {
 
 // ---------- Сканирование ----------
 
-// QR сам определяет сессию. Для ручного ввода используем личный календарь.
+// QR сам определяет сессию.
 function quickCheckin() {
   const dialog = openSheet(`
     <form class="sheet-body" novalidate>
       <div class="sheet-head"><strong>Отметка на занятии</strong><button class="icon" type="button" data-close aria-label="Закрыть">${icons.close(20)}</button></div>
       ${canScanQr ? `<button class="btn orange" id="scan" type="button">${icons.qr(22)} Сканировать QR</button>` : ''}
-      <label class="field">Занятия за 31 день с даты<input id="check-date" type="date" value="${todayKey()}"></label>
       <label class="field">Выбери занятие<select id="session"></select></label>
       <label class="field">Код организатора<input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••"></label>
       <p class="error" id="code-error" role="alert" hidden></p>
       ${api.isMock ? '<button class="link" type="button" id="fill"></button>' : ''}
       <button class="btn orange" type="submit">Отметиться ${icons.arrowRight(20)}</button>
     </form>`);
-  const date = dialog.querySelector('#check-date');
   const select = dialog.querySelector('#session');
   const input = dialog.querySelector('#code');
   const submit = dialog.querySelector('[type=submit]');
@@ -797,21 +795,19 @@ function quickCheckin() {
     }
   }
   async function loadSessions() {
-    const from = date.value;
     select.replaceChildren(new Option('Загрузка…', ''));
     submit.disabled = true;
     resetCode();
-    if (!from) return;
     try {
-      const { items } = await api.getCalendar({ from, to: addDays(from, 30) });
-      if (from !== date.value || !dialog.open) return;
+      const items = await api.listCheckinOptions();
+      if (!dialog.open) return;
       const options = checkinOptions(items).map(item => {
         const option = new Option(`${shortDate(item.startsAt)} ${time(item.startsAt)} · ${item.title} · ${item.id}`, item.id);
         option.dataset.activity = item.activityId;
         return option;
       });
       select.replaceChildren(...options);
-      if (!options.length) select.add(new Option('Нет записей на эти даты', ''));
+      if (!options.length) select.add(new Option('Нет доступных занятий', ''));
       submit.disabled = !options.length;
       resetCode();
     } catch (failure) {
@@ -846,7 +842,6 @@ function quickCheckin() {
       showError('Камера недоступна. Введи код вручную');
     }
   });
-  date.onchange = loadSessions;
   select.onchange = resetCode;
   input.oninput = () => { input.value = input.value.replace(/\D/g, '').slice(0, 6); };
   dialog.querySelector('form').onsubmit = event => {

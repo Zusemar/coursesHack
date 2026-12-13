@@ -359,6 +359,16 @@ export function getCalendar({ from, to }) {
   return ok({ items: [...items, ...past].sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt)), deadlines, next });
 }
 
+export function listCheckinOptions() {
+  const state = load();
+  return ok(data.activities
+    .filter(item => item.session && !item.external && registrationFor(item, state))
+    .filter(item => !state.attendances.some(visit => visit.sessionId === item.session.id))
+    .map(({ id: activityId, title, session: { id, startsAt, endsAt } }) => ({
+      id, activityId, title, startsAt, endsAt,
+    })));
+}
+
 // POST /api/checkins { sessionId, code }
 export function checkIn({ sessionId, code }) {
   const activity = data.activities.find(item => item.session?.id === sessionId);
