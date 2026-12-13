@@ -196,11 +196,11 @@ function page(content, { inner = false, className = '', bare = false } = {}) {
   root.innerHTML = `<div class="screen ${inner ? 'inner' : ''} ${withoutTabs ? 'bare' : ''} ${className}">${content}</div>${withoutTabs ? '' : tabbar()}`;
 }
 
-function section(title, { more, href, count, nav } = {}) {
+// Карусели листают пальцем: Mini App открывают с телефона, стрелки не нужны.
+function section(title, { more, href, count } = {}) {
   const all = `Все${count ? ` ${count}` : ''}`;
   const link = href ? `<a class="more" href="${esc(href)}" data-tab>${all}</a>` : more ? `<button class="more" type="button" ${more}>${all}</button>` : '';
-  const arrows = nav ? `<span class="car-nav"><button class="car-btn" type="button" data-action="car-scroll" data-target="${esc(nav)}" data-dir="-1" aria-label="Пролистать назад">${icons.chevronLeft(18)}</button><button class="car-btn" type="button" data-action="car-scroll" data-target="${esc(nav)}" data-dir="1" aria-label="Пролистать дальше">${icons.chevronRight(18)}</button></span>` : '';
-  return `<div class="section-head"><h2>${esc(title)}</h2>${link}${arrows}</div>`;
+  return `<div class="section-head"><h2>${esc(title)}</h2>${link}</div>`;
 }
 
 // Карточка курса с настоящей обложкой — в каталоге и на главной.
@@ -250,7 +250,7 @@ function recsBlock(recs, { title = 'Подобрали для вас' } = {}) {
         <button class="chip on" type="button" data-action="interests">Выбрать интересы</button><a class="more" href="#/catalog" data-tab>Открыть каталог</a>
       </div>`;
   }
-  return `${section(title, { nav: 'picks' })}
+  return `${section(title)}
     <div class="picks" id="picks">${recs.map(recCard).join('')}</div>`;
 }
 
@@ -344,7 +344,7 @@ async function renderHome(token) {
     </a>`).join('');
 
   const courses = home.courses?.length ? `
-    ${section('Курсы', { href: '#/catalog/course', count: home.courses.length, nav: 'home-courses' })}
+    ${section('Курсы', { href: '#/catalog/course', count: home.courses.length })}
     <div class="courses" id="home-courses">${home.courses.map(courseCard).join('')}</div>` : '';
   const fresh = home.newEvents.length ? `
     ${section('Скоро в ITAM', { href: '#/catalog' })}
@@ -1909,11 +1909,6 @@ root.addEventListener('click', event => {
       dialog.close();
       updateCatalog();
     });
-  }
-  else if (action === 'car-scroll') {
-    const track = document.getElementById(control.dataset.target);
-    const card = track?.firstElementChild;
-    if (card) track.scrollBy({ left: Number(control.dataset.dir) * (card.getBoundingClientRect().width + 10), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   else if (action === 'feedback') openFeedback({ type: control.dataset.type, subject: control.dataset.subject });
   else if (action === 'leave-course') {
