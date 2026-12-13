@@ -365,8 +365,6 @@ function featureCard(item) {
 function featureCarousel(cards) {
   if (!cards.length) return '';
   const controls = cards.length > 1 ? `
-    <button class="feature-step prev" type="button" aria-label="Предыдущее событие" aria-controls="home-features" hidden>${icons.chevronLeft(17)}</button>
-    <button class="feature-step next" type="button" aria-label="Следующее событие" aria-controls="home-features">${icons.chevronRight(17)}</button>
     <div class="feature-dots" aria-hidden="true">
       ${cards.map((_, i) => `<span class="${i === 0 ? 'current' : ''}"></span>`).join('')}
     </div>
@@ -380,8 +378,6 @@ function featureCarousel(cards) {
 
 function bindFeatureCarousel(carousel) {
   const track = carousel.querySelector('.features');
-  const prev = carousel.querySelector('.prev');
-  const next = carousel.querySelector('.next');
   const dots = carousel.querySelectorAll('.feature-dots span');
   const status = carousel.querySelector('[aria-live]');
   let current = 0;
@@ -392,8 +388,6 @@ function bindFeatureCarousel(carousel) {
     dots[current].classList.remove('current');
     dots[index].classList.add('current');
     current = index;
-    prev.hidden = index === 0;
-    next.hidden = index === dots.length - 1;
     status.textContent = `Событие ${index + 1} из ${dots.length}`;
   }
   function move(delta) {
@@ -401,8 +395,6 @@ function bindFeatureCarousel(carousel) {
     track.scrollTo({ left: (current + delta) * track.clientWidth, behavior });
   }
   track.addEventListener('scroll', update, { passive: true });
-  prev.addEventListener('click', () => move(-1));
-  next.addEventListener('click', () => move(1));
   carousel.addEventListener('keydown', event => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
