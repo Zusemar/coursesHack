@@ -260,11 +260,25 @@ type Wrapped = {
 
 В `services` доступны «Менторы» (`#/mentors`) и «Клубы» (`#/catalog/club`). Оба перехода внутренние, поле url равно null.
 
-- `GET /api/mentors/program` возвращает описание программы, направления, шаги и isDemo.
+- `GET /api/mentors/program` возвращает описание программы, направления, цели заявки `goals`, шаги и isDemo.
 - `GET /api/mentors?direction=Backend&q=Go` возвращает массив профилей. Оба фильтра необязательны. При отсутствии совпадений возвращается пустой массив.
 - `GET /api/mentors/{id}` возвращает профиль с темами и форматом встреч или 404 NOT_FOUND.
 
-Публичный справочник использует пять вымышленных профилей из прототипа с isDemo=true. Заявки остаются в клиентском демо.
+Публичный справочник использует пять вымышленных профилей из прототипа с isDemo=true.
+
+## Заявки менторам и обратная связь
+
+Все три маршрута требуют авторизации (**Т**) и не принимают query. POST принимает один JSON-объект до 16 КиБ, лишние поля (включая `userId`) дают `400 INVALID_ARGUMENT`. Профиль пользователя создаётся или обновляется в той же транзакции.
+
+| Метод и URL | Авторизация | Параметры и JSON запроса | Успех, JSON ответа | Ошибки |
+|---|---|---|---|---|
+| `POST /api/mentor-requests` | Т | `{"mentorId":"ilya"\|null,"goal":"Подготовиться к хакатону","details":"..."}`. `mentorId` — ID из `GET /api/mentors` или `null` (подбор координатором). `goal` — одно из `program.goals`. `details` после обрезки пробелов 10–2000 символов. | `201 MentorRequest` | `400 INVALID_ARGUMENT` («Выберите, с чем нужна помощь», «Опишите запрос хотя бы парой предложений»), `401`, `404 NOT_FOUND` (неизвестный ментор), `415`, `503 UNAVAILABLE` |
+| `GET /api/me/mentor-requests` | Т | Без query и тела. | `200 MentorRequest[]` от новых к старым, пустой массив без заявок. | `400 INVALID_ARGUMENT`, `401`, `503 UNAVAILABLE` |
+| `POST /api/feedback` | Т | `{"type":"idea"\|"bug"\|"appeal","text":"...","subject":"Go: урок 3"\|null}`. `text` после обрезки 5–2000 символов, `subject` необязателен, до 300 символов, пустой превращается в `null`. | `201 Feedback` | `400 INVALID_ARGUMENT` («Выберите тип обращения», «Напишите пару слов»), `401`, `415`, `503 UNAVAILABLE` |
+
+`MentorRequest`: `{"id":"<uuid>","mentorId":"ilya"|null,"mentorName":"Илья Сафонов"|null,"goal":"...","details":"...","status":"review","statusLabel":"У координатора","createdAt":"RFC 3339"}`. Имя ментора сохраняется на момент отправки. Статусы: `review` «У координатора», `matched` «Ментор назначен», `declined` «Отклонена»; студент создаёт только `review`, остальные выставляет координатор в базе.
+
+`Feedback`: `{"id":"<uuid>","type":"appeal","subject":"Go: урок 3"|null,"text":"...","createdAt":"RFC 3339"}`. Ответ пользователю пока не отправляется, обращения читают в таблице `feedback`.
 
 ## Персональный календарь
 
@@ -360,7 +374,7 @@ type NotificationSettings = {
 
 ## Клиентские моки и предложения
 
-Серверных маршрутов для клубных рекомендаций `GET /api/me/suggestions`, заданий (`GET /api/homeworks/{id}`, `POST /api/homeworks/{id}/submissions`), перезачёта, менторских заявок и апелляций нет. `Home.homework` и `CourseDetail.homeworks` всегда пусты, `MyCourse.openHomework` равен 0. Учебные дедлайны и оценки остаются моковыми. Подключение Education Bot требует согласования с владельцем LMS. [Задачи frontend](plans/frontend-integration.md#задачи-frontend-разработчика) · [Открытые решения](plans/api-sync.md#вопросы-к-команде)
+Серверных маршрутов для клубных рекомендаций `GET /api/me/suggestions`, заданий (`GET /api/homeworks/{id}`, `POST /api/homeworks/{id}/submissions`), перезачёта нет. `Home.homework` и `CourseDetail.homeworks` всегда пусты, `MyCourse.openHomework` равен 0. Учебные дедлайны и оценки остаются моковыми. Подключение Education Bot требует согласования с владельцем LMS. [Задачи frontend](plans/frontend-integration.md#задачи-frontend-разработчика) · [Открытые решения](plans/api-sync.md#вопросы-к-команде)
 
 ## Аналитика дирекции
 

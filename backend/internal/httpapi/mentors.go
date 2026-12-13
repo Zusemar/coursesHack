@@ -26,14 +26,44 @@ type mentorCard struct {
 	IsDemo     bool     `json:"isDemo"`
 }
 
-func mountMentors(public chi.Router) {
-	var directory struct {
-		Program json.RawMessage `json:"program"`
-		Mentors []mentorCard    `json:"mentors"`
+// MentorDirectory is the embedded mentor program: directions, request goals and mentor cards.
+type MentorDirectory struct {
+	Program json.RawMessage `json:"program"`
+	Mentors []mentorCard    `json:"mentors"`
+	goals   []string
+}
+
+// Mentors parses the embedded directory; it panics if the embedded JSON is broken.
+func Mentors() *MentorDirectory {
+	var directory MentorDirectory
+	var program struct {
+		Goals []string `json:"goals"`
 	}
 	if err := json.Unmarshal(mentorData, &directory); err != nil {
 		panic(err)
 	}
+	if err := json.Unmarshal(directory.Program, &program); err != nil {
+		panic(err)
+	}
+	directory.goals = program.Goals
+	return &directory
+}
+
+// MentorName returns the name of a mentor from the directory.
+func (d *MentorDirectory) MentorName(id string) (string, bool) {
+	for _, m := range d.Mentors {
+		if m.ID == id {
+			return m.Name, true
+		}
+	}
+	return "", false
+}
+
+// Goals lists what a student can ask a mentor for.
+func (d *MentorDirectory) Goals() []string { return d.goals }
+
+func mountMentors(public chi.Router) {
+	directory := Mentors()
 	public.Get("/api/mentors/program", func(w http.ResponseWriter, r *http.Request) {
 		writeAPIJSON(w, http.StatusOK, directory.Program)
 	})
