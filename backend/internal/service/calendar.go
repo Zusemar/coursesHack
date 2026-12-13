@@ -5,6 +5,8 @@ import (
 	"context"
 	"slices"
 	"time"
+
+	"github.com/Zusemar/coursesHack/backend/internal/domain"
 )
 
 type Calendar struct {
@@ -56,9 +58,7 @@ func (s *StudentFeed) Calendar(ctx context.Context, viewerID int64, start, end t
 		registered := activity.Viewer.Registration != nil
 		saved := activity.Viewer.Saved
 		mine := registered || saved
-		if !mine && (activity.External || !record.VisibleInList(now)) {
-			continue
-		}
+		visible := mine || (!activity.External && record.VisibleInList(now))
 
 		var status *string
 		switch {
@@ -71,16 +71,23 @@ func (s *StudentFeed) Calendar(ctx context.Context, viewerID int64, start, end t
 		}
 
 		for _, session := range record.Sessions {
+			itemStatus := status
+			if session.CheckedInAt != nil {
+				attended := "attended"
+				itemStatus = &attended
+			} else if !visible {
+				continue
+			}
 			if session.StartsAt.Before(end) && session.EndsAt.After(start) {
 				result.Items = append(result.Items, CalendarItem{
 					ID: session.ID, ActivityID: activity.ID, Title: activity.Title, Kind: activity.Kind,
 					Color: activity.Color, StartsAt: session.StartsAt, EndsAt: session.EndsAt,
 					Building: session.Building, Room: session.Room, PreviousRoom: session.PreviousRoom,
-					Mine: mine, Saved: saved, External: activity.External, Status: status,
+					Mine: mine || session.CheckedInAt != nil, Saved: saved, External: activity.External, Status: itemStatus,
 				})
 			}
 		}
-		if date := activity.Deadline; date != nil && !date.Before(start) && date.Before(end) {
+		if date := activity.Deadline; visible && date != nil && !date.Before(start) && date.Before(end) {
 			result.Deadlines = append(result.Deadlines, CalendarDeadline{
 				ID: activity.ID + "-deadline", ActivityID: activity.ID,
 				Title: activity.Title, Kind: activity.Kind, Date: *date, Mine: mine,
@@ -100,9 +107,17 @@ func nextRegisteredActivity(records []ActivityDetail, now time.Time) *Activity {
 	var next *Activity
 	for _, record := range records {
 		a := record.Activity
-		if a.Kind == "internship" || a.Viewer.Registration == nil || a.Session == nil || !a.Session.EndsAt.After(now) {
+		if a.Kind == "internship" || a.Viewer.Registration == nil {
 			continue
 		}
+		// A later session of the same activity may still be pending.
+		i := slices.IndexFunc(record.Sessions, func(session domain.Session) bool {
+			return session.CheckedInAt == nil && session.EndsAt.After(now)
+		})
+		if i < 0 {
+			continue
+		}
+		a.Session = &record.Sessions[i]
 		if next == nil || compareCalendarTimes(a.Session.StartsAt, a.Session.ID, next.Session.StartsAt, next.Session.ID) < 0 {
 			next = &a
 		}

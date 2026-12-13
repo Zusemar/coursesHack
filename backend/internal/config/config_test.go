@@ -136,3 +136,22 @@ func TestDirectorateIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckinSecret(t *testing.T) {
+	t.Setenv("PGDATABASE", "testing")
+	t.Setenv("CHECKIN_SECRET", "")
+	t.Setenv("TELEGRAM_BOT_TOKEN", "test-bot")
+	cfg, err := Load()
+	if err != nil || cfg.CheckinSecret != "test-bot" {
+		t.Fatal("missing fallback")
+	}
+	t.Setenv("CHECKIN_SECRET", "short")
+	if _, err = Load(); err == nil {
+		t.Fatal("accepted weak key")
+	}
+	key := strings.Repeat("x", 32)
+	t.Setenv("CHECKIN_SECRET", key)
+	if cfg, err = Load(); err != nil || cfg.CheckinSecret != key {
+		t.Fatal("missing dedicated key")
+	}
+}

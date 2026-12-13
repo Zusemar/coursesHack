@@ -32,7 +32,7 @@ func main() {
 	}
 }
 
-const usage = "usage: itam-api [analytics-export FROM TO|expire-internships|migrate|seed-catalog|notify-preview|notify-once|import-events -source NAME FILE]"
+const usage = "usage: itam-api [checkin-create -session ID [-ttl 20m] [-output checkin.png]|analytics-export FROM TO|expire-internships|migrate|seed-catalog|notify-preview|notify-once|import-events -source NAME FILE]"
 
 func run(ctx context.Context, args []string) error {
 	command := ""
@@ -40,7 +40,7 @@ func run(ctx context.Context, args []string) error {
 		command = args[0]
 	}
 	switch {
-	case command == "import-events", command == "analytics-export" && len(args) == 3:
+	case command == "checkin-create", command == "import-events", command == "analytics-export" && len(args) == 3:
 	case len(args) > 1:
 		return errors.New(usage)
 	case command == "expire-internships", command == "", command == "migrate", command == "seed-catalog", command == "notify-preview", command == "notify-once":
@@ -53,6 +53,8 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	switch command {
+	case "checkin-create":
+		return runCheckin(ctx, cfg, args[1:])
 	case "analytics-export":
 		window, err := service.ParseReportWindow(args[1], args[2], moscow)
 		if err != nil {

@@ -24,11 +24,12 @@ func (s *Catalog) Course(ctx context.Context, viewerID int64, id string) (Course
 	course.Homeworks = []struct{}{}
 	for _, record := range records {
 		lesson := record.Prepare(now).Activity
+		attended := course.Progress.countVisit(record.Sessions)
 		course.Lessons = append(course.Lessons, lesson)
 		course.considerNextLesson(lesson, now)
 		if lessonFinished(lesson, now) {
 			course.PastLessons = append(course.PastLessons, PastLesson{
-				Title: lesson.Title, StartsAt: lesson.Session.StartsAt, Past: true,
+				Title: lesson.Title, StartsAt: lesson.Session.StartsAt, Past: true, Attended: attended,
 			})
 		}
 	}
@@ -41,7 +42,7 @@ func (s *Catalog) Course(ctx context.Context, viewerID int64, id string) (Course
 		}
 		return cmp.Compare(a.Title, b.Title)
 	})
-	course.Progress = CourseProgress{Done: len(course.PastLessons), Total: len(course.Lessons)}
+	course.Progress.Done, course.Progress.Total = len(course.PastLessons), len(course.Lessons)
 	return course, nil
 }
 
@@ -68,12 +69,28 @@ func (s *Catalog) MyCourses(ctx context.Context, viewerID int64) ([]MyCourse, er
 		lesson := record.Prepare(now).Activity
 		course := byID[*lesson.CourseID]
 		course.considerNextLesson(lesson, now)
+		course.Progress.countVisit(record.Sessions)
 		course.Progress.Total++
 		if lessonFinished(lesson, now) {
 			course.Progress.Done++
 		}
 	}
 	return result, nil
+}
+
+// Count lessons once even when several sessions were attended.
+func (p *CourseProgress) countVisit(sessions []domain.Session) *bool {
+	for _, s := range sessions {
+		if s.CheckedInAt != nil {
+			if p.Attended == nil {
+				p.Attended = new(int)
+			}
+			(*p.Attended)++
+			attended := true
+			return &attended
+		}
+	}
+	return nil
 }
 
 func lessonFinished(lesson Activity, now time.Time) bool {
