@@ -196,3 +196,17 @@ test('менторство запрашивает программу, списо
     '/api/mentors/program', '/api/mentors?q=Go&direction=Backend', '/api/mentors/ilya',
   ]);
 });
+
+test('отправка отчёта принимает только даты, адресат определяется на сервере', async t => {
+  const { sendAnalytics } = await import('./http-api.js');
+  const previous = globalThis.Telegram;
+  t.after(() => { globalThis.Telegram = previous; });
+  globalThis.Telegram = { WebApp: { initData: 'signed' } };
+  const spy = t.mock.method(globalThis, 'fetch', async () => Response.json({ sent: true }));
+  assert.deepEqual(await sendAnalytics('2026-12-07', '2026-12-13'), { sent: true });
+  const [path, options] = spy.mock.calls[0].arguments;
+  assert.equal(path, '/api/directorate/analytics/send?from=2026-12-07&to=2026-12-13');
+  assert.equal(options.method, 'POST');
+  assert.equal(options.body, undefined);
+  assert.equal(options.headers.Authorization, 'tma signed');
+});

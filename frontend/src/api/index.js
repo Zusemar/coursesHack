@@ -14,4 +14,4 @@ export const {
 
 export const { advanceOnboarding, skipOnboarding } = http;
 export const getCalendarWindow = isMock ? mock.getCalendar : http.getCalendarWindow;
-export const { analyticsAccess, analyticsCSV, recordSignal } = http;
+export const { analyticsAccess, analyticsCSV, sendAnalytics, recordSignal } = http;

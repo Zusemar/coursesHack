@@ -1,3 +1,4 @@
+import { reportForm, bindReport } from './report.js';
 import * as api from './api/index.js';
 import {
   esc, time, longDate, shortDate, calendarDate, internshipTerm, timeRange, dayLabel, weekdayShort, weekdayLong, month,
@@ -932,6 +933,7 @@ async function renderProfile(token) {
       <span><strong>${esc(`${user.firstName} ${user.lastName}`.trim())}</strong><small>${esc(user.role)}</small></span>
     </div>
 
+    ${access?.export ? reportForm() : ''}
     ${stats && !api.isMock ? `<a class="summary" href="#/stats">
       <span class="summary-head"><strong>Моя активность за семестр</strong>${icons.arrowRight(18)}</span>
       <span class="summary-nums">
@@ -962,19 +964,11 @@ async function renderProfile(token) {
     <div class="chips wrap">${user.interests.length ? user.interests.map(item => `<span class="chip lavender">${esc(item)}</span>`).join('') : '<button class="chip" type="button" data-action="interests">+ Добавить</button>'}</div>
     <div class="section-head"><h2>Где учусь</h2><button class="more" type="button" data-action="education">Изменить ${icons.arrowRight(16)}</button></div>
     <p class="muted">${user.fromMisis ? 'В профиле указано: НИТУ МИСИС' : esc(user.university || 'Другой вуз')}${user.institute ? ` · ${esc(user.institute.title)}` : ''}${user.group ? ` · группа ${esc(user.group)}` : ''}</p>
-    ${access?.export ? `<details class="rows"><summary>Отчёт для дирекции</summary>
-      <form id="export-analytics">
-        <p class="muted">По Москве, обе даты включительно. Без имён и демо-карточек.</p>
-        <label class="field"><span>С</span><input required name="from" type="date" value="${addDays(todayKey(), -29)}"></label>
-        <label class="field"><span>По</span><input required name="to" type="date" value="${todayKey()}"></label>
-        <button class="btn orange" type="submit">Сформировать отчёт</button>
-        <div data-report></div>
-      </form></details>` : ''}
     ${notifications ? `<h2>Уведомления</h2>
     <div class="rows"><a class="row" role="button" tabindex="0" data-action="notifications"><span class="thumb icon">${icons.bell(22)}</span><span class="row-body"><strong>Сообщения от бота</strong><small>${notifications.enabled ? 'Включены: занятия, переносы, дедлайны, новое по интересам' : 'Выключены'}</small></span>${icons.arrowRight(18)}</a></div>` : ''}
     ${api.isMock ? `<div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.sparkle(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
     <button class="link center" type="button" data-action="reset">Сбросить демо-данные</button>` : ''}`);
-  root.querySelector('#export-analytics')?.addEventListener('submit', downloadAnalytics);
+  if (access?.export) bindReport(root.querySelector('#export-analytics'));
 }
 
 function attendanceRow(item) {
@@ -1969,43 +1963,4 @@ if (!applyStartParam()) render();
 
 function trackSignal(entity, id, action) {
   if (!api.isMock && !guest) api.recordSignal(entity, id, action).catch(() => {});
-}
-
-async function downloadAnalytics(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const { from, to } = Object.fromEntries(new FormData(form));
-  if (from > to || addDays(from, 365) < to) return toast('Выбери от 1 до 366 дней');
-  const button = form.querySelector('button');
-  button.disabled = true;
-  try {
-    const blob = await api.analyticsCSV(from, to);
-    if (!form.isConnected) return;
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `itam-${from}-${to}.csv`;
-    link.textContent = 'Сохранить CSV';
-    link.className = 'btn lavender';
-    const result = form.querySelector('[data-report]');
-    result.replaceChildren(link);
-    const file = new File([blob], link.download, { type: 'text/csv' });
-    if (navigator.canShare?.({ files: [file] })) {
-      const share = document.createElement('button');
-      share.type = 'button';
-      share.className = 'link center';
-      share.textContent = 'Поделиться файлом';
-      share.onclick = () => navigator.share({ files: [file] }).catch(() => {});
-      result.append(share);
-    }
-    const clear = () => {
-      URL.revokeObjectURL(link.href);
-      if (link.isConnected) result.replaceChildren();
-    };
-    form.addEventListener('input', clear, { once: true });
-    setTimeout(clear, 120000);
-  } catch (error) {
-    toast(error.message || 'Не удалось сформировать отчёт');
-  } finally {
-    button.disabled = false;
-  }
 }

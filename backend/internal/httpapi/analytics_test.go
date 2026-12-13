@@ -9,8 +9,21 @@ import (
 
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
 	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
+	"github.com/Zusemar/coursesHack/backend/internal/service"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+type testReportSender struct {
+	id   int64
+	file string
+	data []byte
+	err  error
+}
+
+func (s *testReportSender) SendDocument(_ context.Context, id int64, file string, data []byte) error {
+	s.id, s.file, s.data = id, file, data
+	return s.err
+}
 
 const exportPath = "/api/directorate/analytics/export"
 
@@ -31,7 +44,8 @@ func TestPostgresDirectorate(t *testing.T) {
 	path := exportPath + "?from=" + day + "&to=" + day
 	staff := signedIdentity(domain.Identity{ID: 3001, FirstName: "Алиса"}, now)
 	student := signedIdentity(domain.Identity{ID: 3002, FirstName: "Борис"}, now)
-	router := NewRouter(nil, nil, nil, nil, nil, testAuthenticator(testBotToken, ""), WithAnalytics(postgres.NewCatalogRepository(pool), zone, map[int64]bool{3001: true}))
+	sender := &testReportSender{}
+	router := NewRouter(nil, nil, nil, nil, nil, testAuthenticator(testBotToken, ""), WithAnalytics(postgres.NewCatalogRepository(pool), zone, map[int64]bool{3001: true}, sender))
 	requireAPIError(t, profileRequest(router, "GET", path, "", ""), 401, "AUTH_REQUIRED")
 	requireAPIError(t, profileRequest(router, "GET", path, "", "", student), 403, "FORBIDDEN")
 	for _, bad := range []string{path + "&from=" + day, path + "&userID=3002", exportPath + "?from=2026-01-01&to=2027-01-02", exportPath + "?from=2026-02-29&to=2026-02-01"} {
@@ -60,6 +74,19 @@ func TestPostgresDirectorate(t *testing.T) {
 	}
 	res := profileRequest(router, "GET", path, "", "", staff)
 	body := res.Body.String()
+	sendPath := strings.Replace(path, "/export?", "/send?", 1)
+	requireAPIError(t, profileRequest(router, "POST", sendPath, "", ""), 401, "AUTH_REQUIRED")
+	requireAPIError(t, profileRequest(router, "POST", sendPath, "", "", student), 403, "FORBIDDEN")
+	requireAPIError(t, profileRequest(router, "POST", sendPath+"&chat_id=3002", "", "", staff), 400, "INVALID_ARGUMENT")
+	if sender.id != 0 {
+		t.Fatal("unauthorized delivery")
+	}
+	sent := profileRequest(router, "POST", sendPath, "", "", staff)
+	if sent.Code != 200 || sender.id != 3001 || string(sender.data) != body || sender.file != "itam-"+day+"-"+day+".csv" {
+		t.Fatal("invalid report delivery", sent.Code)
+	}
+	sender.err = service.ErrRecipientUnavailable
+	requireAPIError(t, profileRequest(router, "POST", sendPath, "", "", staff), 409, "CHAT_UNAVAILABLE")
 	if res.Code != 200 || !strings.HasPrefix(body, "\ufeff") || strings.Contains(body, "Алиса") || strings.Contains(body, "3002") || strings.Contains(body, "figma") {
 		t.Fatalf("unexpected report %d %s", res.Code, body)
 	}

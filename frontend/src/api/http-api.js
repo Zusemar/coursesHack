@@ -121,3 +121,6 @@ export const getMentorProgram = () => request('/api/mentors/program');
 export const listMentors = ({ query = '', direction = '' } = {}) =>
   request(`/api/mentors?${new URLSearchParams({ q: query, direction })}`);
 export const getMentor = id => request(`/api/mentors/${encodeURIComponent(id)}`);
+
+export const sendAnalytics = (from, to) =>
+  request(`/api/directorate/analytics/send?${new URLSearchParams({ from, to })}`, { method: 'POST' });

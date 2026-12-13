@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,7 +17,11 @@ type analyticsStore interface {
 	RecordSignal(context.Context, int64, string, string, string) error
 }
 
-func WithAnalytics(store analyticsStore, zone *time.Location, allowed map[int64]bool) Module {
+type reportSender interface {
+	SendDocument(context.Context, int64, string, []byte) error
+}
+
+func WithAnalytics(store analyticsStore, zone *time.Location, allowed map[int64]bool, sender reportSender) Module {
 	return func(_, personal chi.Router) {
 		canExport := func(r *http.Request) bool {
 			scheme, _, _ := strings.Cut(r.Header.Get("Authorization"), " ")
@@ -25,7 +30,7 @@ func WithAnalytics(store analyticsStore, zone *time.Location, allowed map[int64]
 		personal.Get("/api/me/analytics-access", func(w http.ResponseWriter, r *http.Request) {
 			writeAPIJSON(w, 200, map[string]bool{"export": canExport(r)})
 		})
-		personal.Get("/api/directorate/analytics/export", func(w http.ResponseWriter, r *http.Request) {
+		handleReport := func(w http.ResponseWriter, r *http.Request) {
 			if !canExport(r) {
 				writeAPIError(w, 403, "FORBIDDEN", "Нет доступа к отчёту")
 				return
@@ -44,10 +49,29 @@ func WithAnalytics(store analyticsStore, zone *time.Location, allowed map[int64]
 				writeAPIError(w, 500, "INTERNAL", "Не удалось сформировать отчёт")
 				return
 			}
+			filename := "itam-" + from + "-" + to + ".csv"
+			if r.Method == http.MethodPost {
+				// Only the verified Telegram user can receive their own export.
+				sendCtx, stop := context.WithTimeout(r.Context(), 5*time.Second)
+				defer stop()
+				err = sender.SendDocument(sendCtx, requestIdentity(r.Context()).ID, filename, data)
+				if errors.Is(err, service.ErrRecipientUnavailable) {
+					writeAPIError(w, 409, "CHAT_UNAVAILABLE", "Откройте чат с ботом и нажмите «Старт» или скачайте CSV здесь.")
+					return
+				}
+				if err != nil {
+					writeAPIError(w, 502, "DELIVERY_FAILED", "Не удалось подтвердить отправку. Проверьте чат или скачайте CSV здесь.")
+					return
+				}
+				writeAPIJSON(w, 200, map[string]bool{"sent": true})
+				return
+			}
 			w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-			w.Header().Set("Content-Disposition", "attachment; filename=itam-"+from+"-"+to+".csv")
+			w.Header().Set("Content-Disposition", "attachment; filename="+filename)
 			w.Write(data)
-		})
+		}
+		personal.Get("/api/directorate/analytics/export", handleReport)
+		personal.Post("/api/directorate/analytics/send", handleReport)
 		personal.Post("/api/me/analytics/{entity}/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
 			entity, id, action := chi.URLParam(r, "entity"), chi.URLParam(r, "id"), chi.URLParam(r, "action")
 			if (entity != "activity" && entity != "course") || len(id) > 100 || (action != "view" && !(action == "outbound" && entity == "activity")) || hasRequestBody(r) || r.URL.RawQuery != "" {

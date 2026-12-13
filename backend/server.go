@@ -48,7 +48,7 @@ func newHTTPServer(cfg config.Config, pool *pgxpool.Pool) *http.Server {
 	return &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewRouter(pool.Ping, catalogReads, feed, profiles, participation, verifier,
-			httpapi.WithAnalytics(catalogRepository, moscow, cfg.Directorate),
+			httpapi.WithAnalytics(catalogRepository, moscow, cfg.Directorate, telegram.NewBot(cfg.TelegramBotToken, "")),
 			httpapi.WithStats(wrapped), httpapi.WithNotifications(preferences)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -63,5 +64,28 @@ func TestBotSend(t *testing.T) {
 	err = bot.Send(context.Background(), 42, "x", "")
 	if err == nil || strings.Contains(err.Error(), testToken) {
 		t.Fatalf("network error must not reveal the token: %v", err)
+	}
+}
+
+func TestSendDocument(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/bot"+testToken+"/sendDocument" || r.FormValue("chat_id") != "125" {
+			t.Error("wrong recipient or route")
+		}
+		file, h, err := r.FormFile("document")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer file.Close()
+		raw, err := io.ReadAll(file)
+		if err != nil || string(raw) != "тест;CSV" || h.Filename != "itam.csv" {
+			t.Error("invalid document")
+		}
+		w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+	if err := NewBot(testToken, server.URL).SendDocument(context.Background(), 125, "itam.csv", []byte("тест;CSV")); err != nil {
+		t.Fatal(err)
 	}
 }
