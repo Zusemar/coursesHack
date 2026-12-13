@@ -52,12 +52,20 @@ export const canScanQr = Boolean(inTelegram && tg.showScanQrPopup && !['tdesktop
 
 export function scanQr(text) {
   return new Promise(resolve => {
-    tg.showScanQrPopup({ text }, value => {
-      tg.closeScanQrPopup();
-      resolve(value);
-      return true;
-    });
-    tg.onEvent?.('scanQrPopupClosed', () => resolve(null));
+    const closed = () => { cleanup(); resolve(null); };
+    const cleanup = () => tg.offEvent?.('scanQrPopupClosed', closed);
+    tg.onEvent?.('scanQrPopupClosed', closed);
+    try {
+      tg.showScanQrPopup({ text }, value => {
+        cleanup();
+        resolve(value);
+        tg.closeScanQrPopup();
+        return true;
+      });
+    } catch (error) {
+      cleanup();
+      throw error;
+    }
   });
 }
 

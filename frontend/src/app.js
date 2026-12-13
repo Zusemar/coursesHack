@@ -1,3 +1,4 @@
+import { checkinOptions, parseCheckinQR } from './checkin.js';
 import { reportForm, bindReport } from './report.js';
 import * as api from './api/index.js';
 import {
@@ -17,7 +18,7 @@ const TABS = [
 ];
 const guest = !api.isMock && !inTelegram;
 const mainRoute = guest ? '#/catalog' : '#/';
-const HTTP_SCREENS = ['', 'catalog', 'my', 'profile', 'activity', 'club', 'course', 'stats', 'mentors', 'mentor'];
+const HTTP_SCREENS = ['', 'catalog', 'my', 'profile', 'activity', 'club', 'course', 'visit', 'stats', 'mentors', 'mentor'];
 const KIND_LABEL = { course: 'Урок курса', hackathon: 'Хакатон', internship: 'Стажировка', meetup: 'Митап', club: 'Клуб' };
 // Где проходит: редкий фильтр, поэтому не отдельный переключатель, а первый чип ряда со шторкой.
 const SCOPES = [
@@ -72,8 +73,8 @@ function back() {
 
 // ---------- Общие куски ----------
 
-// Шапка как в ITAM.Bot: логотип и кнопка «Чекин», которая открывает отметку на ближайшем занятии.
-const checkinButton = api.isMock ? `<button class="checkin-btn" type="button" data-action="checkin">${icons.qr(20)}<span>Чекин</span></button>` : '';
+// Шапка как в ITAM.Bot: логотип и кнопка «Чекин», которая открывает выбор занятия.
+const checkinButton = !guest ? `<button class="checkin-btn" type="button" data-action="checkin">${icons.qr(20)}<span>Чекин</span></button>` : '';
 const mainBar = () => `<header class="bar"><a class="logo" href="${mainRoute}" data-tab aria-label="${guest ? 'ITAM, в каталог' : 'ITAM, на главную'}"><img src="https://itatmisis.ru/images/itam.svg" alt="" width="70" height="22"></a>${checkinButton}</header>`;
 const innerBar = (label = 'ITAM') => `<header class="bar"><button class="bar-back" type="button" data-action="back">${icons.arrowLeft(22)}<span>${esc(label)}</span></button>${checkinButton}</header>`;
 // Первый аргумент — раздел; капс-надзаголовком он больше не выводится, заголовок и так говорит, где ты.
@@ -552,6 +553,11 @@ async function renderActivity(id, token) {
     const label = { course: 'Записаться на занятие', hackathon: 'Зарегистрироваться' }[activity.kind] ?? 'Записаться на встречу';
     action = `<button class="btn orange" type="button" data-action="register" data-id="${esc(activity.id)}">${label} ${icons.arrowRight(20)}</button>`;
   }
+  for (const other of activity.sessions ?? []) {
+    if (other.checkedInAt && other.id !== s?.id) {
+      action += `<a class="btn mint" href="#/visit/${esc(activity.id)}/${esc(other.id)}">Посещено · ${shortDate(other.startsAt)} ${time(other.startsAt)}</a>`;
+    }
+  }
   const planned = activity.viewer.planned;
   const canPlan = planned || !api.isMock || (s && ['hackathon', 'meetup'].includes(activity.kind) && !registration && !attendance && !deadlinePassed && !['closed', 'unknown'].includes(activity.access?.status));
   if (canPlan) {
@@ -759,31 +765,97 @@ function agenda(days, items, deadlines, { emptyText } = {}) {
 
 // ---------- Сканирование ----------
 
-// Кнопка «Чекин» в шапке: отметка на ближайшем занятии, на которое ты записан.
-async function quickCheckin() {
-  const items = await api.getSchedule();
-  const next = items.find(item => item.session && !item.viewer.attendance && new Date(item.session.endsAt) > new Date());
-  if (!next) {
-    toast('Нет записей для отметки. Запишись на занятие в каталоге');
-    return;
-  }
-  startScan(next.id);
-}
-
-async function startScan(activityId) {
-  if (canScanQr) {
-    const value = await scanQr('Наведи камеру на QR-код организатора');
-    if (!value) return;
-    // Формат QR в демо: itam-checkin:<activityId>:<code>
-    const [prefix, scannedId, code] = value.split(':');
-    if (prefix !== 'itam-checkin' || scannedId !== activityId) {
-      toast('Этот QR не от этого занятия');
-      return;
+// QR сам определяет сессию. Для ручного ввода используем личный календарь.
+function quickCheckin() {
+  const dialog = openSheet(`
+    <form class="sheet-body" novalidate>
+      <div class="sheet-head"><strong>Отметка на занятии</strong><button class="icon" type="button" data-close aria-label="Закрыть">${icons.close(20)}</button></div>
+      ${canScanQr ? `<button class="btn orange" id="scan" type="button">${icons.qr(22)} Сканировать QR</button>` : ''}
+      <label class="field">Занятия за 31 день с даты<input id="check-date" type="date" value="${todayKey()}"></label>
+      <label class="field">Выбери занятие<select id="session"></select></label>
+      <label class="field">Код организатора<input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••"></label>
+      <p class="error" id="code-error" role="alert" hidden></p>
+      ${api.isMock ? '<button class="link" type="button" id="fill"></button>' : ''}
+      <button class="btn orange" type="submit">Отметиться ${icons.arrowRight(20)}</button>
+    </form>`);
+  const date = dialog.querySelector('#check-date');
+  const select = dialog.querySelector('#session');
+  const input = dialog.querySelector('#code');
+  const submit = dialog.querySelector('[type=submit]');
+  const scan = dialog.querySelector('#scan');
+  const fill = dialog.querySelector('#fill');
+  const error = dialog.querySelector('#code-error');
+  const showError = message => { error.textContent = message; error.hidden = false; };
+  function resetCode() {
+    input.value = '';
+    error.hidden = true;
+    if (fill) {
+      const demo = api.getDemoCheckinCode(select.selectedOptions[0]?.dataset.activity);
+      fill.hidden = !demo;
+      fill.textContent = `Подставить демо-код ${demo}`;
+      fill.onclick = () => { input.value = demo; };
     }
-    submitCheckin(activityId, code);
-    return;
   }
-  openCodeSheet(activityId);
+  async function loadSessions() {
+    const from = date.value;
+    select.replaceChildren(new Option('Загрузка…', ''));
+    submit.disabled = true;
+    resetCode();
+    if (!from) return;
+    try {
+      const { items } = await api.getCalendar({ from, to: addDays(from, 30) });
+      if (from !== date.value || !dialog.open) return;
+      const options = checkinOptions(items).map(item => {
+        const option = new Option(`${shortDate(item.startsAt)} ${time(item.startsAt)} · ${item.title} · ${item.id}`, item.id);
+        option.dataset.activity = item.activityId;
+        return option;
+      });
+      select.replaceChildren(...options);
+      if (!options.length) select.add(new Option('Нет записей на эти даты', ''));
+      submit.disabled = !options.length;
+      resetCode();
+    } catch (failure) {
+      select.replaceChildren(new Option('Нет данных', ''));
+      showError(failure.message);
+    }
+  }
+  async function confirmVisit(payload) {
+    submit.disabled = true;
+    if (scan) scan.disabled = true;
+    try {
+      const visit = await api.checkIn(payload);
+      haptic('success');
+      dialog.close();
+      go(`#/visit/${visit.activityId}/${visit.sessionId}`);
+    } catch (failure) {
+      haptic('error');
+      showError(failure.message);
+    } finally {
+      submit.disabled = !select.value;
+      if (scan) scan.disabled = false;
+    }
+  }
+  scan?.addEventListener('click', async () => {
+    try {
+      const value = await scanQr('Наведи камеру на QR-код организатора');
+      if (!value) return;
+      const payload = parseCheckinQR(value);
+      if (!payload) return showError('QR не распознан. Попробуй ввести код вручную');
+      await confirmVisit(payload);
+    } catch {
+      showError('Камера недоступна. Введи код вручную');
+    }
+  });
+  date.onchange = loadSessions;
+  select.onchange = resetCode;
+  input.oninput = () => { input.value = input.value.replace(/\D/g, '').slice(0, 6); };
+  dialog.querySelector('form').onsubmit = event => {
+    event.preventDefault();
+    if (!select.value || submit.disabled) return;
+    if (!/^\d{6}$/.test(input.value)) return showError('Введи шесть цифр');
+    confirmVisit({ sessionId: select.value, code: input.value });
+  };
+  loadSessions();
 }
 
 function openSheet(html) {
@@ -800,54 +872,16 @@ function openSheet(html) {
   return dialog;
 }
 
-function openCodeSheet(activityId) {
-  const demoCode = api.isMock ? api.getDemoCheckinCode(activityId) : null;
-  const dialog = openSheet(`
-    <form class="sheet-body" method="dialog" novalidate>
-      <div class="sheet-head"><strong>Отметка на занятии</strong><button class="icon" type="button" data-close aria-label="Закрыть">${icons.close(20)}</button></div>
-      <p class="muted">Камера для QR работает в мобильном Telegram. Здесь можно ввести код, который показывает организатор.</p>
-      <input id="code" class="code-input" inputmode="numeric" maxlength="4" autocomplete="one-time-code" placeholder="••••" aria-label="Код занятия">
-      <p class="error" id="code-error" role="alert" hidden></p>
-      ${demoCode ? `<p class="demo-hint">Код занятия: <b>${esc(demoCode)}</b> <button class="link" type="button" data-fill="${esc(demoCode)}">Подставить</button></p>` : ''}
-      <button class="btn orange" type="submit">Отметиться ${icons.arrowRight(20)}</button>
-    </form>`);
-  const input = dialog.querySelector('#code');
-  input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0, 4); });
-  dialog.querySelector('[data-fill]')?.addEventListener('click', event => { input.value = event.currentTarget.dataset.fill; });
-  dialog.querySelector('form').addEventListener('submit', event => {
-    event.preventDefault();
-    submitCheckin(activityId, input.value, dialog);
-  });
-  setTimeout(() => input.focus(), 50);
-}
-
-async function submitCheckin(activityId, code, dialog) {
-  const error = dialog?.querySelector('#code-error');
-  if (!/^\d{4}$/.test(code)) {
-    if (error) { error.textContent = 'Код из четырёх цифр'; error.hidden = false; }
-    return;
-  }
-  try {
-    await api.checkIn({ activityId, code });
-    haptic('success');
-    dialog?.close();
-    go(`#/visit/${activityId}`);
-  } catch (failure) {
-    haptic('error');
-    if (error) { error.textContent = failure.message; error.hidden = false; } else toast(failure.message);
-  }
-}
-
 // ---------- 05 После сканирования QR ----------
 
-async function renderVisit(id, token) {
-  const [activity, clubs] = await Promise.all([api.getActivity(id).catch(() => null), api.getSuggestions()]);
+async function renderVisit(id, token, sessionId) {
+  const [activity, clubs] = await Promise.all([api.getActivity(id), api.isMock ? api.getSuggestions() : []]);
   if (token !== ui.token) return;
-  if (!activity?.viewer.attendance) {
+  const s = sessionId && !api.isMock ? activity?.sessions.find(item => item.id === sessionId) : activity?.session;
+  if (!s || !(api.isMock ? activity.viewer.attendance : s.checkedInAt)) {
     go(`#/activity/${id}`, { replace: true });
     return;
   }
-  const s = activity.session;
   const club = clubs.find(item => item.id === activity.clubId) ?? clubs[0];
   page(`
     ${innerBar()}
@@ -856,7 +890,7 @@ async function renderVisit(id, token) {
       ${art('rosette', { className: 'visit-art', strokeWidth: 1.4 })}
       <span class="mono">ITAM <i>/</i> Посещение</span>
       <strong class="visit-title">Вы на занятии</strong>
-      <span>Отметка сохранена в профиле.</span>
+      <span>Отметка сохранена в профиле.${activity.isDemo ? ' Демо-занятие.' : ''}</span>
     </div>
     <h2 class="flush">${esc(activity.title)}</h2>
     <p class="meta-line">${join([longDate(s.startsAt), time(s.startsAt), place(s, { short: true })])}</p>
@@ -954,7 +988,7 @@ async function renderProfile(token) {
 
     ${access?.export ? reportForm() : ''}
     ${stats && !api.isMock ? `<a class="summary" href="#/stats">
-      <span class="summary-head"><strong>Моя активность за семестр</strong>${icons.arrowRight(18)}</span>
+      <span class="summary-head"><strong>Семестр · ${countLabel(stats.visits, ...VISIT_WORDS)}${stats.demoContent ? " · есть демо" : ""}</strong>${icons.arrowRight(18)}</span>
       <span class="summary-nums">
         <span><b>${stats.registrations}</b><small>${plural(stats.registrations, 'запись', 'записи', 'записей')}</small></span>
         <span><b>${stats.courses}</b><small>${plural(stats.courses, 'курс', 'курса', 'курсов')}</small></span>
@@ -991,8 +1025,8 @@ async function renderProfile(token) {
 }
 
 function attendanceRow(item) {
-  const meta = join([longDate(item.startsAt), 'Присутствие отмечено']);
-  if (item.activityId) return row({ href: `#/visit/${item.activityId}`, item, title: item.title, meta });
+  const meta = join([longDate(item.startsAt), item.isDemo ? 'Демо · присутствие отмечено' : 'Присутствие отмечено']);
+  if (item.activityId) return row({ href: `#/visit/${item.activityId}/${item.sessionId}`, item, title: item.title, meta });
   return `<div class="row static"><span class="thumb history">${icons.check(22)}</span><span class="row-body"><strong>${esc(item.title)}</strong><small>${meta}</small></span></div>`;
 }
 
@@ -1003,12 +1037,12 @@ const periodChips = period => `
       ${STATS_PERIODS.map(([id, label]) => `<button class="chip ${period === id ? 'on' : ''}" type="button" data-action="stats-period" data-period="${id}" aria-pressed="${period === id}">${label}</button>`).join('')}
     </div>`;
 
-// Сервер знает только записи, курсы и планы. Посещения без чекина не показываем.
 async function renderServerStats(token) {
   const period = ui.statsPeriod;
-  const stats = await api.getStats({ period });
+  const [stats, visits] = await Promise.all([api.getStats({ period }), api.listAttendances()]);
+  const visible = visits.filter(v => dayKey(v.checkedInAt) >= stats.from && dayKey(v.checkedInAt) <= stats.to);
   if (token !== ui.token) return;
-  const total = stats.registrations + stats.courses + stats.saves;
+  const total = stats.registrations + stats.courses + stats.saves + stats.visits;
   page(`
     ${innerBar('Профиль')}
     <div class="section-head"><h1 class="title tight">Моя активность</h1></div>
@@ -1019,6 +1053,7 @@ async function renderServerStats(token) {
       <div class="stat"><b>${stats.saves}</b><small>${plural(stats.saves, 'карточка', 'карточки', 'карточек')} в планах</small></div>
       <div class="stat"><b>${stats.activeDays}</b><small>${plural(stats.activeDays, 'день', 'дня', 'дней')} с действиями</small></div>
     </div>
+    ${stats.demoContent ? '<p class="hint">Включены действия с демо-карточками</p>' : ''}
     ${stats.topTopic ? `<p class="lead">Чаще всего тебе интересна тема «${esc(stats.topTopic)}».</p>` : ''}
     ${heatmap(stats.heatmap, { caption: 'Активность', words: ['действие', 'действия', 'действий'], none: 'нет действий' })}
     ${total ? '' : `<p class="muted">${period === 'all' ? 'Пока здесь пусто.' : 'За этот период действий нет.'} Запишись на событие или добавь карточку в планы, и она появится в статистике.</p>
@@ -1026,7 +1061,8 @@ async function renderServerStats(token) {
     ${stats.byTopic.length ? `<h2>По темам</h2>${bars(stats.byTopic, { labelKey: 'topic' })}` : ''}
     ${stats.byKind.length ? `<h2>По форматам</h2>${bars(stats.byKind, { labelKey: 'title' })}` : ''}
     ${stats.interests.length ? `<h2>Мои интересы</h2><div class="chips wrap">${stats.interests.map(item => `<span class="chip lavender">${esc(item)}</span>`).join('')}</div>` : ''}
-    <p class="hint">Запись и план не означают посещение. Посещения появятся здесь, когда заработает отметка на занятии.</p>
+    <h2>История посещений · ${stats.visits}</h2>
+    ${visible.length ? `<div class="rows">${visible.map(attendanceRow).join('')}</div>` : '<p class="muted">За этот период отметок нет.</p>'}
   `, { inner: true });
 }
 
@@ -1218,7 +1254,7 @@ async function renderCourse(id, token) {
       <div class="goal">
         <div class="goal-head"><strong>Прогресс</strong><span>${course.progress.done} из ${course.progress.total} уроков</span></div>
         <div class="meter" role="meter" aria-valuemin="0" aria-valuemax="${course.progress.total}" aria-valuenow="${course.progress.done}" aria-label="Пройдено уроков"><i style="width:${pct}%"></i></div>
-        ${course.progress.attended == null ? '' : `<small>Были на ${countLabel(course.progress.attended, 'уроке', 'уроках', 'уроках')} по отметке QR</small>`}
+        ${course.progress.attended == null ? '' : `<small>Были на ${countLabel(course.progress.attended, 'уроке', 'уроках', 'уроках')} по отметкам</small>`}
       </div>` : `
       <ul class="facts">
         <li>${icons.user(22)}<span><small>Уровень</small>${esc(course.level)}</span></li>
@@ -1789,7 +1825,7 @@ async function openEducation() {
 
 async function render() {
   const token = ++ui.token;
-  const [section = '', id] = location.hash.replace(/^#\/?/, '').split('/');
+  const [section = '', id, sessionId] = location.hash.replace(/^#\/?/, '').split('/');
   if ((!api.isMock && !HTTP_SCREENS.includes(section)) || (guest && section === '')) {
     location.replace(mainRoute);
     return;
@@ -1834,7 +1870,7 @@ async function render() {
     else if (section === 'profile') await renderProfile(token);
     else if (section === 'stats') await renderStats(token);
     else if (section === 'activity') await renderActivity(id, token);
-    else if (section === 'visit') await renderVisit(id, token);
+    else if (section === 'visit') await renderVisit(id, token, sessionId);
     else if (section === 'club') await renderClub(id, token);
     else if (section === 'welcome') await renderWelcome(token);
     else if (section === 'course') await renderCourse(id, token);
@@ -1934,7 +1970,7 @@ root.addEventListener('click', event => {
   } else if (action === 'mentor-direction') { ui.mentorDirection = control.dataset.direction; render(); }
   else if (action === 'cancel') {
     if (confirm('Отменить запись на занятие?')) removePersonalLink(control, () => api.cancelRegistration(control.dataset.id), 'Запись отменена');
-  } else if (action === 'scan') startScan(control.dataset.id);
+  }
   else if (action === 'checkin') quickCheckin();
   else if (action === 'interests') openInterests().catch(error => toast(error.message));
   else if (action === 'education') openEducation().catch(error => toast(error.message));

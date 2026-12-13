@@ -37,7 +37,11 @@ func (r *CatalogRepository) LoadStats(ctx context.Context, userID int64) (servic
 		FROM course_enrollments e JOIN courses c ON c.id = e.course_id
 		WHERE e.user_id = $1
 		UNION ALL
-		SELECT 'save', s.saved_at, a.id, a.kind, a.topic, a.is_demo
+		SELECT 'visit', v.checked_in_at, a.id, a.kind, a.topic, a.is_demo
+        FROM attendances v JOIN activity_sessions ss ON ss.id=v.session_id JOIN activities a ON a.id=ss.activity_id
+        WHERE v.user_id=$1
+        UNION ALL
+        SELECT 'save', s.saved_at, a.id, a.kind, a.topic, a.is_demo
 		FROM saved_activities s JOIN activities a ON a.id = s.activity_id
 		WHERE s.user_id = $1
 		ORDER BY 2, 1, 3

@@ -359,15 +359,16 @@ export function getCalendar({ from, to }) {
   return ok({ items: [...items, ...past].sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt)), deadlines, next });
 }
 
-// POST /api/checkins { sessionId, code } или { qrPayload }
-export function checkIn({ activityId, code }) {
-  const activity = data.activities.find(item => item.id === activityId);
-  if (!activity?.session) return fail('NOT_FOUND', 'Занятие не найдено');
+// POST /api/checkins { sessionId, code }
+export function checkIn({ sessionId, code }) {
+  const activity = data.activities.find(item => item.session?.id === sessionId);
+  const activityId = activity?.id;
+  if (!activity?.session || activity.external) return fail('NOT_FOUND', 'Занятие не найдено');
   const state = load();
   if (!isRegistered(state, activityId)) return fail('NOT_REGISTERED', 'Сначала запишись на занятие');
   const existing = state.attendances.find(item => item.activityId === activityId);
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code) || code !== activity.session.checkinCode) return fail('WRONG_CODE', 'Код не подошёл. Проверь его у организатора');
   if (existing) return ok(existing);
-  if (String(code).trim() !== activity.session.checkinCode) return fail('WRONG_CODE', 'Код не подошёл. Проверь его у организатора');
   const session = viewSession(activity.session, true);
   const attendance = {
     id: `att-${Date.now().toString(36)}`,

@@ -8,13 +8,14 @@ import (
 )
 
 type sessionResponse struct {
-	ID           string    `json:"id"`
-	Label        *string   `json:"label"`
-	StartsAt     time.Time `json:"startsAt"`
-	EndsAt       time.Time `json:"endsAt"`
-	Building     *string   `json:"building"`
-	Room         *string   `json:"room"`
-	PreviousRoom *string   `json:"previousRoom"`
+	ID           string     `json:"id"`
+	Label        *string    `json:"label"`
+	StartsAt     time.Time  `json:"startsAt"`
+	EndsAt       time.Time  `json:"endsAt"`
+	Building     *string    `json:"building"`
+	Room         *string    `json:"room"`
+	CheckedInAt  *time.Time `json:"checkedInAt,omitempty"`
+	PreviousRoom *string    `json:"previousRoom"`
 }
 
 type viewerRegistrationResponse struct {
@@ -27,6 +28,7 @@ type viewerRegistrationResponse struct {
 }
 
 type viewerResponse struct {
+	Attendance   *viewerVisit                `json:"attendance,omitempty"`
 	Registration *viewerRegistrationResponse `json:"registration"`
 	Saved        bool                        `json:"saved"`
 	Planned      bool                        `json:"planned"`
@@ -185,6 +187,18 @@ type listingResponse struct {
 	FromMisis  bool                `json:"fromMisis"`
 }
 
+type viewerVisit struct {
+	SessionID   string    `json:"sessionId"`
+	CheckedInAt time.Time `json:"checkedInAt"`
+}
+
+func viewerAttendance(a service.Activity) *viewerVisit {
+	if a.Session == nil || a.Session.CheckedInAt == nil {
+		return nil
+	}
+	return &viewerVisit{a.Session.ID, *a.Session.CheckedInAt}
+}
+
 func toActivityResponse(activity service.Activity) activityResponse {
 	return activityResponse{
 		ID:                activity.ID,
@@ -219,7 +233,7 @@ func toActivityResponse(activity service.Activity) activityResponse {
 		SeatsLeft:         activity.SeatsLeft,
 		RegistrationState: activity.RegistrationState,
 		Session:           (*sessionResponse)(activity.Session),
-		Viewer:            viewerResponse{Registration: (*viewerRegistrationResponse)(activity.Viewer.Registration), Saved: activity.Viewer.Saved, Planned: activity.Viewer.Saved},
+		Viewer:            viewerResponse{Attendance: viewerAttendance(activity), Registration: (*viewerRegistrationResponse)(activity.Viewer.Registration), Saved: activity.Viewer.Saved, Planned: activity.Viewer.Saved},
 		IsDemo:            activity.IsDemo,
 	}
 }

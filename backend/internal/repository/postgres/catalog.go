@@ -31,13 +31,14 @@ type activityFilter struct {
 
 // Session JSON is a SQL projection. Its field names are independent of HTTP DTOs.
 type sessionRow struct {
-	ID           string    `json:"id"`
-	Label        *string   `json:"label"`
-	StartsAt     time.Time `json:"startsAt"`
-	EndsAt       time.Time `json:"endsAt"`
-	Building     *string   `json:"building"`
-	Room         *string   `json:"room"`
-	PreviousRoom *string   `json:"previousRoom"`
+	ID           string     `json:"id"`
+	Label        *string    `json:"label"`
+	StartsAt     time.Time  `json:"startsAt"`
+	EndsAt       time.Time  `json:"endsAt"`
+	Building     *string    `json:"building"`
+	Room         *string    `json:"room"`
+	CheckedInAt  *time.Time `json:"checkedInAt"`
+	PreviousRoom *string    `json:"previousRoom"`
 }
 
 // Schedule and viewer facts are loaded in the same statement as each published card.
@@ -67,7 +68,8 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
 		LEFT JOIN LATERAL (
 		    SELECT jsonb_agg(jsonb_build_object(
 		        'id', id, 'label', label, 'startsAt', starts_at, 'endsAt', ends_at,
-		        'building', building, 'room', room, 'previousRoom', previous_room
+		        'checkedInAt', (SELECT checked_in_at FROM attendances WHERE session_id=activity_sessions.id AND user_id=$5),
+                'building', building, 'room', room, 'previousRoom', previous_room
 		    ) ORDER BY starts_at, id) AS sessions
 		    FROM activity_sessions WHERE activity_id = a.id
 		) schedule ON true
