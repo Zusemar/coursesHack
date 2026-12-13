@@ -95,7 +95,7 @@ func hackrusMeta(doc *html.Node, key, value string) string {
 
 func hackrusLocation(original string) (location string, localClock, eligible bool) {
 	text := domain.NormalizeSearch(original)
-	if hasPhrase(text, "школьник", "учащихся") && strings.Contains(text, "класс") && !hasPhrase(text, "студент", "взрослы", "все желающие") {
+	if hasPhrase(text, "школьник", "учащихся") && strings.Contains(text, "класс") && !hasPhrase(text, "студент", "и взрослые", "все желающие") {
 		return "", false, false
 	}
 	first := text
