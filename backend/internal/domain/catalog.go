@@ -75,6 +75,8 @@ type Activity struct {
 	TeamSize     *string
 	Format       *string
 	StartLabel   *string
+	Cover        *string
+	Featured     bool
 	Viewer       ActivityViewer
 	IsDemo       bool
 }

@@ -231,7 +231,7 @@ func TestPostgresCatalog(t *testing.T) {
 			       (SELECT count(*) FROM activities WHERE is_demo),
 			       (SELECT count(*) FROM activity_sessions s JOIN activities a ON s.activity_id = a.id WHERE a.is_demo)
 		`).Scan(&courses, &clubs, &activities, &sessions)
-		if err != nil || courses != 5 || clubs != 7 || activities != 20 || sessions != 18 {
+		if err != nil || courses != 5 || clubs != 7 || activities != 21 || sessions != 19 {
 			t.Fatalf("demo counts: courses=%d, clubs=%d, activities=%d, sessions=%d, err=%v", courses, clubs, activities, sessions, err)
 		}
 		demo, err := store.Activity(ctx, 0, "intern-backend")

@@ -13,6 +13,7 @@ const HomeRecommendationLimit = 6
 type Home struct {
 	Upcoming        *Activity
 	Featured        *Activity
+	Highlights      []Activity
 	Services        []domain.ITAMService
 	NewEvents       []Activity
 	Recommendations []Recommendation
@@ -49,7 +50,7 @@ func buildHome(records []ActivityDetail, now time.Time) Home {
 			{ID: "mentors", Title: "Менторы", Icon: "cap"},
 			{ID: "clubs", Title: "Клубы", Icon: "users"},
 		},
-		NewEvents: []Activity{}, Recommendations: []Recommendation{}, Homework: []struct{}{},
+		Highlights: []Activity{}, NewEvents: []Activity{}, Recommendations: []Recommendation{}, Homework: []struct{}{},
 		Campus: "МИСИС",
 	}
 	var events []Activity
@@ -67,6 +68,39 @@ func buildHome(records []ActivityDetail, now time.Time) Home {
 		}
 	}
 	slices.SortFunc(events, CompareActivities)
-	home.NewEvents = append(home.NewEvents, events[:min(4, len(events))]...)
+	home.Highlights = homeHighlights(events, now)
+	var rest []Activity
+	for _, a := range events {
+		if !slices.ContainsFunc(home.Highlights, func(h Activity) bool { return h.ID == a.ID }) {
+			rest = append(rest, a)
+		}
+	}
+	home.NewEvents = append(home.NewEvents, rest[:min(4, len(rest))]...)
 	return home
+}
+
+const (
+	highlightLimit   = 3
+	highlightHorizon = 30 * 24 * time.Hour
+	closingSoon      = 3 * 24 * time.Hour
+)
+
+// homeHighlights выбирает крупные события внутри вуза для блока «Скоро»: хакатоны и события
+// с флагом featured, которые начинаются в ближайшие 30 дней. Внешние события сюда не попадают.
+// Хакатон, приём заявок на который закрывается в ближайшие 3 дня, идёт первым.
+// events уже отсортированы по началу и содержат только не закончившиеся события.
+func homeHighlights(events []Activity, now time.Time) []Activity {
+	var soon, rest []Activity
+	for _, a := range events {
+		if a.External || (!a.Featured && a.Kind != "hackathon") || a.Session.StartsAt.After(now.Add(highlightHorizon)) {
+			continue
+		}
+		if a.Deadline != nil && a.Deadline.After(now) && a.Deadline.Sub(now) <= closingSoon {
+			soon = append(soon, a)
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	highlights := append(soon, rest...)
+	return append([]Activity{}, highlights[:min(highlightLimit, len(highlights))]...)
 }

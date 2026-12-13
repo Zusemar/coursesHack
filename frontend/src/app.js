@@ -463,7 +463,7 @@ async function updateCatalog() {
   chips.querySelector('.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 
   // Рекомендации в каталоге: в каждом разделе подходящее по интересам стоит выше, дальше — всё остальное.
-  const recs = await api.getRecommendations({ limit: 50 }).catch(() => []);
+  const recs = await api.getRecommendations({ limit: 20 }).catch(() => []);
   if (token !== catalogToken || !target.isConnected) return;
   const reasonById = new Map(recs.map(rec => [rec.activity.id, rec.reasons[0]?.text ?? 'Подходит по интересам']));
   const recTag = item => (reasonById.has(item.id) ? `<span class="rec-tag">${icons.sparkle(12)}${esc(reasonById.get(item.id))}</span>` : '');

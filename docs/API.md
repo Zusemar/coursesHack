@@ -136,6 +136,7 @@ type Recommendation = {
 };
 type Home = {
   upcoming: Activity | null; featured: Activity | null; services: Service[];
+  highlights: Activity[]; highlight: Activity | null;
   newEvents: Activity[]; recommendations: Recommendation[];
   hasPreferences: boolean; campus: string; homework: [];
 };
@@ -240,6 +241,8 @@ type Wrapped = {
 | `GET /api/home` | Г | Без параметров и тела. | `200 Home`. У гостя `upcoming: null`, `hasPreferences: false`, `recommendations: []`. | `400 INVALID_ARGUMENT`, `401`, `503 UNAVAILABLE` |
 | `GET /api/me/recommendations` | Т | Query `limit` — целое 1–20, по умолчанию 6. Самостоятельный маршрут для отдельной загрузки подборки. Без тела. | `200 Recommendation[]` | `400 INVALID_ARGUMENT`, `401`, `503 UNAVAILABLE` |
 | `POST /api/me/recommendations/{activityId}/feedback` | Т | Путь `activityId`. JSON `{"action":"not_interested"}` или `{"action":"undo"}`. | `200 {"ok":true}`; оба действия повторяемы. | `400 INVALID_ARGUMENT`, `401`, `404 NOT_FOUND`, `415 UNSUPPORTED_MEDIA_TYPE`, `503 UNAVAILABLE` |
+
+`highlights` — блок «Скоро»: до 3 крупных событий внутри вуза (хакатоны и `featured`), которые начинаются в ближайшие 30 дней и ещё не закончились; внешние не попадают. Хакатон с дедлайном заявок в ближайшие 3 дня идёт первым, остальные — по началу. `highlight` — первый элемент или `null`; эти события не повторяются в `newEvents`. У `Activity` есть `cover` (путь к обложке или `null`) и `featured`.
 
 Главная возвращает `upcoming` по тому же правилу, что `Calendar.next`, включая прямую регистрацию и запись на курс. Сохранения сами по себе не влияют на `upcoming`. В `featured` выбирается ближайшая видимая внутренняя активность типа `course` с незавершённым занятием. `newEvents` содержит до четырёх видимых мероприятий с незавершённым занятием по времени начала и ID активности. При отсутствии подходящего контента `upcoming` и `featured` равны `null`, а коллекции остаются массивами.
 

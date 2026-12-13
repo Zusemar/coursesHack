@@ -49,6 +49,7 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
 		       a.external, a.external_url, a.source_name, a.club_id, a.deadline_at,
 			   to_char(coalesce(l.deadline_on,x.deadline_on),'YYYY-MM-DD'), to_char(coalesce(l.starts_on,x.starts_on),'YYYY-MM-DD'),
 		       a.team_size, CASE WHEN a.kind='hackathon' THEN coalesce(a.format,x.location) ELSE a.format END, a.start_label, a.is_demo, a.hidden_in_catalog,
+		       a.cover_url, a.featured,
 		       c.id, c.title, CASE WHEN c.id IS NOT NULL THEN a.lesson_number END,
 		       COALESCE(schedule.sessions, '[]'::jsonb),
 		       a.registration_enabled, a.course_id IS NOT NULL, a.capacity,
@@ -96,6 +97,7 @@ func readActivities(ctx context.Context, db querier, now time.Time, viewerID int
 			&a.Tags, &a.Eyebrow, &a.Series, &a.Number, &a.Art, &a.Color, &a.Organizer,
 			&a.External, &a.ExternalURL, &a.SourceName, &a.ClubID, &a.Deadline, &a.DeadlineOn, &a.StartsOn,
 			&a.TeamSize, &a.Format, &a.StartLabel, &a.IsDemo, &record.Hidden,
+			&a.Cover, &a.Featured,
 			&a.CourseID, &courseTitle, &a.LessonNumber, &sessions,
 			&record.Rules.Enabled, &record.Rules.CourseLesson, &record.Rules.Capacity,
 			&registrationID, &registeredAt, &a.Viewer.Saved, &record.Occupied)

@@ -81,6 +81,8 @@ func toRecommendationResponse(recommendation service.Recommendation) recommendat
 type homeResponse struct {
 	Upcoming        *activityResponse        `json:"upcoming"`
 	Featured        *activityResponse        `json:"featured"`
+	Highlights      []activityResponse       `json:"highlights"`
+	Highlight       *activityResponse        `json:"highlight"`
 	Services        []itamServiceResponse    `json:"services"`
 	NewEvents       []activityResponse       `json:"newEvents"`
 	Recommendations []recommendationResponse `json:"recommendations"`
@@ -93,6 +95,8 @@ func toHomeResponse(home service.Home) homeResponse {
 	return homeResponse{
 		Upcoming:        optionalResponse(home.Upcoming, toActivityResponse),
 		Featured:        optionalResponse(home.Featured, toActivityResponse),
+		Highlights:      mapResponses(home.Highlights, toActivityResponse),
+		Highlight:       firstResponse(home.Highlights),
 		Services:        mapResponses(home.Services, toITAMServiceResponse),
 		NewEvents:       mapResponses(home.NewEvents, toActivityResponse),
 		Recommendations: mapResponses(home.Recommendations, toRecommendationResponse),
@@ -100,6 +104,14 @@ func toHomeResponse(home service.Home) homeResponse {
 		HasPreferences:  home.HasPreferences,
 		Campus:          home.Campus,
 	}
+}
+
+func firstResponse(items []service.Activity) *activityResponse {
+	if len(items) == 0 {
+		return nil
+	}
+	response := toActivityResponse(items[0])
+	return &response
 }
 
 func toITAMServiceResponse(item domain.ITAMService) itamServiceResponse {

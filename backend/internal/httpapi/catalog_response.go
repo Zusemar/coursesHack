@@ -74,6 +74,8 @@ type activityResponse struct {
 	TeamSize          *string            `json:"teamSize"`
 	Format            *string            `json:"format"`
 	StartLabel        *string            `json:"startLabel"`
+	Cover             *string            `json:"cover"`
+	Featured          bool               `json:"featured"`
 	SeatsLeft         *int               `json:"seatsLeft"`
 	RegistrationState string             `json:"registrationState"`
 	Session           *sessionResponse   `json:"session"`
@@ -230,6 +232,8 @@ func toActivityResponse(activity service.Activity) activityResponse {
 		TeamSize:          activity.TeamSize,
 		Format:            activity.Format,
 		StartLabel:        activity.StartLabel,
+		Cover:             activity.Cover,
+		Featured:          activity.Featured,
 		SeatsLeft:         activity.SeatsLeft,
 		RegistrationState: activity.RegistrationState,
 		Session:           (*sessionResponse)(activity.Session),

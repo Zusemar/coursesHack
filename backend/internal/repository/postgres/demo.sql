@@ -58,7 +58,7 @@ SELECT demo.id, clubs.id, demo.kind, demo.title, demo.description, demo.level, d
        demo.audience, demo.tags, demo.eyebrow, demo.series, demo.poster_number, demo.art,
        demo.color, demo.organizer, demo.external, demo.source_name, demo.deadline::timestamptz,
        demo.team_size, demo.format, demo.start_label, demo.hidden_in_catalog, now(), true,
-       demo.id IN ('career-talk', 'go-meetup'), CASE WHEN demo.id = 'career-talk' THEN 18 END
+       demo.id IN ('career-talk', 'go-meetup', 'ai-agents-masterclass'), CASE WHEN demo.id = 'career-talk' THEN 18 WHEN demo.id = 'ai-agents-masterclass' THEN 40 END
 FROM (VALUES
     ('design-practice', 'design-club', 'course', 'Дизайн на практике',
      'Соберём первый экран приложения в Figma и разберём его вместе.', 'Начальный', 'Дизайн', 'Начальный уровень',
@@ -159,7 +159,12 @@ FROM (VALUES
      'Каждый приносит один экран, остальные дают обратную связь по сетке, типографике и сценарию.', 'Для участников клуба', 'Дизайн', 'Участникам дизайн-клуба',
      ARRAY['дизайн', 'разбор', 'клуб'],
      'Встреча / Дизайн-клуб', 'ДИЗАЙН-КЛУБ', '13', 'squares', 'beige', 'ITAM', false, NULL,
-     NULL, NULL, NULL, NULL, true)
+     NULL, NULL, NULL, NULL, true),
+    ('ai-agents-masterclass', 'ai-club', 'meetup', 'Мастер-класс по ИИ-агентам',
+     'Альфа-Будущее и AI Knowledge Club разбирают, как устроены ИИ-агенты: планирование, инструменты, память и оценка качества. Спикеры — Никита Беловашин и Максим Хандусь (Альфа-Банк). Участие по заявке.', 'Для всех', 'ML', 'Студентам МИСИС',
+     ARRAY['ml', 'ии', 'агенты', 'llm', 'ai'],
+     'Мастер-класс / AI Knowledge Club', 'Альфа-Будущее × AI Knowledge Club', '14', 'rosette', 'mint', 'AI Knowledge Club', false, NULL,
+     NULL, NULL, NULL, NULL, false)
 ) AS demo(
     id, club_id, kind, title, description, level, topic, audience, tags, eyebrow, series,
     poster_number, art, color, organizer, external, source_name, deadline, team_size,
@@ -229,7 +234,13 @@ FROM (VALUES
     ('go-meetup-1', 'go-meetup', NULL, '2026-12-17T19:00:00+03:00',
      '2026-12-17T20:30:00+03:00', 'Корпус Б', '835', NULL),
     ('design-review-1', 'design-review', NULL, '2026-12-16T18:30:00+03:00',
-     '2026-12-16T20:00:00+03:00', 'Коворкинг ITAM', NULL, NULL)
+     '2026-12-16T20:00:00+03:00', 'Коворкинг ITAM', NULL, NULL),
+    ('ai-agents-masterclass-1', 'ai-agents-masterclass', NULL, '2026-12-14T18:00:00+03:00',
+     '2026-12-14T20:00:00+03:00', 'Корпус Б', '734', NULL)
 ) AS demo(id, activity_id, label, starts_at, ends_at, building, room, previous_room)
 JOIN activities ON activities.id = demo.activity_id AND activities.is_demo
 ON CONFLICT (id) DO NOTHING;
+
+-- Обложка и флаг «крупное событие» для блока «Скоро» на главной.
+UPDATE activities SET cover_url = './assets/events/ai-agents-masterclass.jpg', featured = true
+WHERE id = 'ai-agents-masterclass' AND is_demo;
