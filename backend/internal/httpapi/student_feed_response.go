@@ -25,7 +25,7 @@ type calendarItemResponse struct {
 
 type calendarDeadlineResponse struct {
 	ID         string    `json:"id"`
-	ActivityID string    `json:"activityId"`
+	ActivityID *string   `json:"activityId"`
 	Href       string    `json:"href"`
 	Title      string    `json:"title"`
 	Kind       string    `json:"kind"`
@@ -57,8 +57,14 @@ func toCalendarResponse(calendar service.Calendar) calendarResponse {
 	return calendarResponse{
 		Items: mapResponses(calendar.Items, func(item service.CalendarItem) calendarItemResponse { return calendarItemResponse(item) }),
 		Deadlines: mapResponses(calendar.Deadlines, func(deadline service.CalendarDeadline) calendarDeadlineResponse {
+			var activityID *string
+			href := "#/homework/" + deadline.HomeworkID
+			if deadline.ActivityID != "" {
+				activityID = &deadline.ActivityID
+				href = "#/activity/" + deadline.ActivityID
+			}
 			return calendarDeadlineResponse{
-				ID: deadline.ID, ActivityID: deadline.ActivityID, Href: "#/activity/" + deadline.ActivityID,
+				ID: deadline.ID, ActivityID: activityID, Href: href,
 				Title: deadline.Title, Kind: deadline.Kind, Date: deadline.Date, Mine: deadline.Mine,
 			}
 		}),
@@ -86,7 +92,7 @@ type homeResponse struct {
 	Services        []itamServiceResponse    `json:"services"`
 	NewEvents       []activityResponse       `json:"newEvents"`
 	Recommendations []recommendationResponse `json:"recommendations"`
-	Homework        []struct{}               `json:"homework"`
+	Homework        []homeworkResponse       `json:"homework"`
 	HasPreferences  bool                     `json:"hasPreferences"`
 	Campus          string                   `json:"campus"`
 }
@@ -100,7 +106,7 @@ func toHomeResponse(home service.Home) homeResponse {
 		Services:        mapResponses(home.Services, toITAMServiceResponse),
 		NewEvents:       mapResponses(home.NewEvents, toActivityResponse),
 		Recommendations: mapResponses(home.Recommendations, toRecommendationResponse),
-		Homework:        home.Homework,
+		Homework:        mapResponses(home.Homework, toHomeworkResponse),
 		HasPreferences:  home.HasPreferences,
 		Campus:          home.Campus,
 	}

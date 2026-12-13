@@ -138,7 +138,7 @@ type courseDetailResponse struct {
 	Progress    courseProgressResponse `json:"progress"`
 	Lessons     []activityResponse     `json:"lessons"`
 	PastLessons []pastLessonResponse   `json:"pastLessons"`
-	Homeworks   []struct{}             `json:"homeworks"`
+	Homeworks   []homeworkResponse     `json:"homeworks"`
 }
 
 type courseProgressResponse struct {
@@ -283,7 +283,7 @@ func toCourseDetailResponse(course service.CourseDetail) courseDetailResponse {
 		Progress:              courseProgressResponse(course.Progress),
 		Lessons:               mapResponses(course.Lessons, toActivityResponse),
 		PastLessons:           mapResponses(course.PastLessons, func(s service.PastLesson) pastLessonResponse { return pastLessonResponse(s) }),
-		Homeworks:             course.Homeworks,
+		Homeworks:             mapResponses(course.Homeworks, toHomeworkResponse),
 	}
 }
 

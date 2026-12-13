@@ -143,6 +143,8 @@ func writeRequestError(w http.ResponseWriter, err error) {
 		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Опишите запрос хотя бы парой предложений")
 	case errors.Is(err, domain.ErrLongMentorDetails), errors.Is(err, domain.ErrLongFeedback):
 		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Текст слишком длинный — сократите до 2000 символов")
+	case errors.Is(err, domain.ErrMentorClosed):
+		writeAPIError(w, http.StatusConflict, "CLOSED", "Ментор сейчас не принимает заявки")
 	case errors.Is(err, domain.ErrUnknownMentor):
 		writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "Ментор не найден")
 	case errors.Is(err, domain.ErrInvalidFeedbackType):

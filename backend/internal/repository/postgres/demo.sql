@@ -244,3 +244,15 @@ ON CONFLICT (id) DO NOTHING;
 -- Обложка и флаг «крупное событие» для блока «Скоро» на главной.
 UPDATE activities SET cover_url = './assets/events/ai-agents-masterclass.jpg', featured = true
 WHERE id = 'ai-agents-masterclass' AND is_demo;
+
+INSERT INTO homeworks (id, course_id, title, description, deadline_at)
+SELECT demo.id, demo.course_id, demo.title, demo.description, demo.deadline_at::timestamptz
+FROM (VALUES
+    ('fe-grid', 'frontend', 'Сетка по макету', 'Сверстать экран по макету из урока, без фреймворков.', '2026-12-05T23:59:00+03:00'),
+    ('fe-card', 'frontend', 'Адаптивная карточка события', 'Карточка с обложкой, датой и кнопкой. Должна выглядеть хорошо от 320 до 480 px. Ответ — ссылка на репозиторий или песочницу.', '2026-12-14T23:59:00+03:00'),
+    ('pd-onboarding', 'product-design', 'Экран онбординга в Figma', 'Один экран онбординга для мини-приложения: заголовок, иллюстрация, основная кнопка. Пришлите ссылку на фрейм.', '2026-12-18T23:59:00+03:00'),
+    ('go-postgres', 'backend-golang', 'Добавляем PostgreSQL', 'Подключить PostgreSQL к сервису из прошлых уроков, вынести конфиг в окружение, добавить миграции.', '2026-12-20T23:59:00+03:00'),
+    ('ml-hw2', 'classic-ml', 'ДЗ по второму занятию', 'Обучить модель на датасете из урока и сравнить метрики на отложенной выборке. Ответ — ссылка на ноутбук.', NULL)
+) AS demo(id, course_id, title, description, deadline_at)
+JOIN courses c ON c.id = demo.course_id AND c.is_demo
+ON CONFLICT (id) DO NOTHING;

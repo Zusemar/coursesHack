@@ -38,6 +38,7 @@ type requestStore interface {
 // MentorDirectory resolves mentors and request goals of the mentor program.
 type MentorDirectory interface {
 	MentorName(id string) (string, bool)
+	Accepting(id string) bool
 	Goals() []string
 }
 
@@ -60,6 +61,9 @@ func (s *Requests) SendMentorRequest(ctx context.Context, user domain.Identity, 
 		name, ok := s.mentors.MentorName(*mentorID)
 		if !ok {
 			return MentorRequest{}, domain.ErrUnknownMentor
+		}
+		if !s.mentors.Accepting(*mentorID) {
+			return MentorRequest{}, domain.ErrMentorClosed
 		}
 		id := *mentorID
 		draft.MentorID, draft.MentorName = &id, &name

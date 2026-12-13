@@ -8,6 +8,7 @@ import (
 )
 
 var (
+	ErrMentorClosed        = errors.New("mentor unavailable")
 	ErrUnknownMentor       = errors.New("unknown mentor")
 	ErrInvalidMentorGoal   = errors.New("invalid mentor request goal")
 	ErrShortMentorDetails  = errors.New("mentor request details too short")

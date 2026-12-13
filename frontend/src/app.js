@@ -18,7 +18,7 @@ const TABS = [
 ];
 const guest = !api.isMock && !inTelegram;
 const mainRoute = guest ? '#/catalog' : '#/';
-const HTTP_SCREENS = ['', 'catalog', 'my', 'profile', 'activity', 'club', 'course', 'visit', 'stats', 'mentors', 'mentor', 'mentor-request', 'credits'];
+const HTTP_SCREENS = ['', 'catalog', 'my', 'profile', 'activity', 'club', 'course', 'homework', 'visit', 'stats', 'mentors', 'mentor', 'mentor-request', 'credits'];
 const KIND_LABEL = { course: 'Урок курса', hackathon: 'Хакатон', internship: 'Стажировка', meetup: 'Митап', club: 'Клуб' };
 // Где проходит: редкий фильтр, поэтому не отдельный переключатель, а первый чип ряда со шторкой.
 const SCOPES = [
@@ -602,7 +602,7 @@ async function renderActivity(id, token) {
     </div>
     <p class="lead">${esc(activity.description)}</p>
     <ul class="facts">${facts.join('')}</ul>
-    ${activity.course ? `<div class="rows">${linkRow({ href: `#/course/${activity.course.id}`, icon: 'book', title: activity.course.title, meta: api.isMock ? 'Все уроки и задания курса' : 'Все уроки курса' })}</div>` : ''}
+    ${activity.course ? `<div class="rows">${linkRow({ href: `#/course/${activity.course.id}`, icon: 'book', title: activity.course.title, meta: 'Все уроки и задания курса' })}</div>` : ''}
     <div class="actions">${action}</div>
     ${similarResult.items?.length ? `<h2>Похожее</h2><div class="rows">${similarResult.items.map(item => row({ href: `#/activity/${item.id}`, item, title: item.title })).join('')}</div>` : ''}
     ${similarResult.error && similarResult.error.code !== 'NOT_FOUND' ? '<p class="hint">Не удалось загрузить похожие события.</p><button class="btn ghost" type="button" data-action="retry">Повторить</button>' : ''}`, { inner: true });
@@ -988,7 +988,7 @@ async function renderProfile(token) {
 
     ${access?.export ? reportForm() : ''}
     ${stats && !api.isMock ? `<a class="summary" href="#/stats">
-      <span class="summary-head"><strong>Семестр · ${countLabel(stats.visits, ...VISIT_WORDS)}${stats.demoContent ? " · есть демо" : ""}</strong>${icons.arrowRight(18)}</span>
+      <span class="summary-head"><strong>Семестр · ${countLabel(stats.visits, 'посещение', 'посещения', 'посещений')}${stats.demoContent ? " · есть демо" : ""}</strong>${icons.arrowRight(18)}</span>
       <span class="summary-nums">
         <span><b>${stats.registrations}</b><small>${plural(stats.registrations, 'запись', 'записи', 'записей')}</small></span>
         <span><b>${stats.courses}</b><small>${plural(stats.courses, 'курс', 'курса', 'курсов')}</small></span>
@@ -1246,13 +1246,13 @@ async function renderCourse(id, token) {
     ${innerBar()}
     <div class="poster ${esc(course.color)} ${course.cover ? 'photo' : ''}">
       ${course.cover ? `<span class="poster-media">${fitCover(course.cover)}</span>` : ''}
-      ${pills(['Курс', course.semester, `${course.progress.total} уроков`])}
+      ${pills(['Курс', course.semester, countLabel(course.progress.total, 'урок', 'урока', 'уроков')])}
       <h1 class="poster-title">${esc(course.title)} ${demoMark(course)}</h1>
     </div>
     <p class="lead">${esc(course.about)}</p>
     ${course.enrolled ? `
       <div class="goal">
-        <div class="goal-head"><strong>Прогресс</strong><span>${course.progress.done} из ${course.progress.total} уроков</span></div>
+        <div class="goal-head"><strong>Прогресс</strong><span>${course.progress.done} из ${course.progress.total}</span></div>
         <div class="meter" role="meter" aria-valuemin="0" aria-valuemax="${course.progress.total}" aria-valuenow="${course.progress.done}" aria-label="Пройдено уроков"><i style="width:${pct}%"></i></div>
         ${course.progress.attended == null ? '' : `<small>Были на ${countLabel(course.progress.attended, 'уроке', 'уроках', 'уроках')} по отметкам</small>`}
       </div>` : `
@@ -1292,20 +1292,20 @@ async function renderHomework(id, token) {
   if (hw.submission?.status === 'graded') {
     body = `<div class="note ok"><strong>Оценка: ${esc(hw.submission.grade)}</strong>${hw.submission.feedback ? `<p>${esc(hw.submission.feedback)}</p>` : ''}</div>`;
   } else if (hw.submission) {
-    body = `<div class="note accent"><strong>Ответ отправлен</strong><p>${esc(hw.submission.answer)}</p><small>Преподаватель проверит и поставит оценку, уведомление придёт в бот.</small></div>`;
+    body = `<div class="note accent"><strong>Ответ отправлен</strong><p>${esc(hw.submission.answer)}</p><small>Результат проверки появится здесь.</small></div>`;
   } else if (!hw.enrolled) {
     body = `<a class="btn orange" href="#/course/${esc(hw.courseId)}">Записаться на курс, чтобы сдать ${icons.arrowRight(20)}</a>`;
   } else {
     body = `
       <form class="form" id="hw-form">
-        <label class="field"><span>Ответ</span><textarea name="answer" rows="4" placeholder="Ссылка на репозиторий, макет или текст ответа" required></textarea></label>
+        <label class="field"><span>Ответ</span><textarea name="answer" maxlength="4000" rows="4" placeholder="Ссылка на репозиторий, макет или текст ответа" required></textarea></label>
         <button class="btn orange" type="submit">Отправить на проверку ${icons.arrowRight(20)}</button>
       </form>`;
   }
   page(`
     ${innerBar()}
     <p class="mono accent">Задание <i>/</i> ${esc(hw.course.title)}</p>
-    <h1 class="title tight">${esc(hw.title)}</h1>
+    <h1 class="title tight">${esc(hw.title)} ${demoMark(hw)}</h1>
     <span class="status ${tone}">${esc(label)}</span>
     <ul class="facts"><li>${icons.flag(22)}<span><small>Срок</small>${hw.deadline ? `${longDate(hw.deadline)}, ${time(hw.deadline)}` : 'Можно сдать без ограничений по времени'}</span></li></ul>
     <p class="lead">${esc(hw.description)}</p>
@@ -1404,8 +1404,8 @@ async function renderCreditForm(id, token) {
       </fieldset>
       <fieldset><legend><b>3</b>Подтверждения</legend>
         <ul class="files" id="proof-list">${draft.proofs.map(name => `<li>${icons.check(14)}<span>${esc(name)}</span><button type="button" class="link" data-remove="${esc(name)}">Убрать</button></li>`).join('')}</ul>
-        <label class="btn ghost file-btn">${icons.plus(20)} Прикрепить файл<input type="file" id="proof-input" accept=".pdf,image/*" multiple hidden></label>
-        <p class="hint small">Диплом, скриншот таблицы результатов или письмо организатора.</p>
+        <label class="btn ghost file-btn">${icons.plus(20)} Указать файл<input type="file" id="proof-input" accept=".pdf,image/*" multiple hidden></label>
+        <p class="hint small">Сохранится только имя файла. Сам документ не загружается.</p>
       </fieldset>
       <button class="btn orange" type="submit" data-submit="send">Отправить комиссии ${icons.arrowRight(20)}</button>
       <button class="btn ghost" type="submit" data-submit="draft">Сохранить черновик</button>
@@ -1418,7 +1418,7 @@ async function renderCreditForm(id, token) {
   };
   form.competition.addEventListener('change', () => form.querySelector('#competition-other').classList.toggle('hidden', form.competition.value !== '__other'));
   form.querySelector('#proof-input').addEventListener('change', event => {
-    // В демо храним только имена файлов; на бэкенде — загрузка в хранилище.
+    // В обоих режимах сохраняются только имена файлов.
     [...event.target.files].forEach(file => { if (!proofs.includes(file.name)) proofs.push(file.name); });
     drawProofs();
   });
@@ -1448,12 +1448,13 @@ async function renderCreditForm(id, token) {
 // ---------- Менторство ----------
 
 function mentorAvatar(mentor) {
+  if (mentor.photo) return `<img class="thumb mentor" src="${esc(mentor.photo)}" loading="lazy" alt="">`;
   const initials = mentor.name.split(' ').map(part => part[0]).join('');
   return `<span class="thumb mentor ${esc(mentor.color)}">${esc(initials)}</span>`;
 }
 
 function mentorRow(mentor) {
-  return `<a class="row" href="#/mentor/${esc(mentor.id)}">${mentorAvatar(mentor)}<span class="row-body"><strong>${esc(mentor.name)}</strong><small>${esc(mentor.role)}</small>${mentor.isDemo || mentor.accepting ? '' : `<span class="status">${esc(mentor.nextWindow ?? 'Сейчас без записи')}</span>`}</span>${icons.arrowRight(18)}</a>`;
+  return `<a class="row" href="#/mentor/${esc(mentor.id)}">${mentorAvatar(mentor)}<span class="row-body"><strong>${esc(mentor.name)}</strong><small>${esc(mentor.role)}</small>${mentor.accepting ? '' : `<span class="status">${esc(mentor.nextWindow ?? 'Сейчас без записи')}</span>`}</span>${icons.arrowRight(18)}</a>`;
 }
 
 async function renderMentors(token) {
@@ -1463,7 +1464,6 @@ async function renderMentors(token) {
   page(`
     ${innerBar()}
     ${pageHead('ITAM.Alumni', 'Менторство', program.about)}
-    ${program.isDemo ? '<p class="muted">Профили — примеры. Заявку на подбор ментора примет координатор.</p>' : ''}
     ${active ? `<div class="note accent"><strong>Ваш запрос${active.mentorName ? `: ${esc(active.mentorName)}` : ' на подбор ментора'}</strong><p>${esc(active.statusLabel)} · ${esc(active.goal)}</p></div>` : ''}
     ${!guest ? `<a class="promo" href="#/mentor-request">
       <span class="promo-icon">${icons.sparkle(24)}</span>
@@ -1484,28 +1484,37 @@ async function renderMentor(id, token) {
   page(`
     ${innerBar('Менторы')}
     <div class="person">${mentorAvatar(mentor)}<span><small class="eyebrow">${esc(mentor.badge)} ${demoMark(mentor)}</small><strong>${esc(mentor.name)}</strong><small>${esc(mentor.role)}</small></span></div>
-    <p class="lead">${esc(mentor.experience)}</p>
-    <h2>С чем поможет</h2>
-    <ul class="steps plain">${mentor.topics.map(topic => `<li>${esc(topic)}</li>`).join('')}</ul>
-    <ul class="facts"><li>${icons.clock(22)}<span><small>Формат</small>${esc(mentor.format)}</span></li></ul>
-    <div class="actions">${mentor.isDemo
-      ? `<p class="muted">Это пример профиля. Координатор подберёт ментора по вашему запросу.</p>${guest ? '<a class="btn ghost" href="#/mentors">Все менторы</a>' : `<a class="btn ghost" href="#/mentor-request">Подобрать ментора ${icons.arrowRight(20)}</a>`}`
-      : mentor.accepting
-      ? `<a class="btn orange" href="#/mentor-request/${esc(mentor.id)}">Оставить заявку ${icons.arrowRight(20)}</a>`
-      : `<button class="btn ghost" type="button" disabled>${esc(mentor.nextWindow ?? 'Сейчас без записи')}</button>`}</div>`, { inner: true });
+    ${mentor.about ? `<h2>О менторе</h2><p class="mentor-text">${esc(mentor.about)}</p>` : ''}
+    ${mentor.experience ? `<h2>Опыт</h2><p class="mentor-text">${esc(mentor.experience)}</p>` : ''}
+    ${mentor.topics.length ? `<h2>С чем поможет</h2>
+      <ul class="steps plain">${mentor.topics.map(topic => `<li>${esc(topic)}</li>`).join('')}</ul>` : ''}
+    ${mentor.audience ? `<h2>Для кого</h2><p class="mentor-text">${esc(mentor.audience)}</p>` : ''}
+    <div class="chips wrap mentor-links">
+      ${[...mentor.links, { label: 'Профиль ITAM', url: mentor.source }].map(link =>
+        `<a class="chip" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.label)}</a>`).join('')}
+    </div>
+    <div class="actions">${!mentor.accepting
+      ? '<button class="btn ghost" type="button" disabled>Сейчас без записи</button>'
+      : guest ? '<p class="muted">Откройте приложение в Telegram, чтобы оставить заявку.</p>'
+      : `<a class="btn orange" href="#/mentor-request/${esc(mentor.id)}">Оставить заявку ${icons.arrowRight(20)}</a>`}</div>`, { inner: true });
 }
 
 async function renderMentorRequest(mentorId, token) {
-  const [program, mentor] = await Promise.all([api.getMentorProgram(), mentorId ? api.getMentor(mentorId).catch(() => null) : null]);
+  if (guest) return go('#/mentors', { replace: true });
+  const [program, mentor] = await Promise.all([api.getMentorProgram(), mentorId ? api.getMentor(mentorId).catch(emptyIfNotFound) : null]);
+  if (mentorId && !mentor?.accepting && token === ui.token) {
+    return page(`${innerBar('Менторы')}<p class="empty">Этот профиль сейчас недоступен для записи.</p>`, { inner: true });
+  }
   if (token !== ui.token) return;
   page(`
     ${innerBar('Менторы')}
-    ${pageHead('Менторство', mentor ? 'Заявка ментору' : 'Подобрать ментора', 'Координатор передаст запрос, ментор напишет вам в Telegram.')}
+    ${pageHead('Менторство', mentor ? 'Заявка ментору' : 'Подобрать ментора', mentor?.name ?? 'Опишите, с чем вам нужна помощь.')}
+    <p class="muted">${api.isMock ? 'В демо заявка сохранится только на этом устройстве.' : 'Статус появится в профиле. Заявка не пересылается в ITAM.Bot автоматически.'}</p>
     <form class="form" id="mentor-form" novalidate>
       <fieldset><legend>С чем нужна помощь</legend>
         <div class="chips wrap">${program.goals.map((goal, i) => `<label class="chip radio"><input type="radio" name="goal" value="${esc(goal)}" ${i === 0 ? 'checked' : ''}><span>${esc(goal)}</span></label>`).join('')}</div>
       </fieldset>
-      <label class="field"><span>Подробнее</span><textarea name="details" rows="4" placeholder="Что уже пробовали, какая цель, удобное время"></textarea></label>
+      <label class="field"><span>Подробнее</span><textarea name="details" maxlength="2000" rows="4" placeholder="Что уже пробовали, какая цель, удобное время"></textarea></label>
       <button class="btn orange" type="submit">Отправить заявку ${icons.arrowRight(20)}</button>
     </form>`, { inner: true });
   document.querySelector('#mentor-form').addEventListener('submit', async event => {
@@ -1514,7 +1523,7 @@ async function renderMentorRequest(mentorId, token) {
     try {
       await api.sendMentorRequest({ mentorId: mentor?.id ?? null, goal: data.get('goal'), details: data.get('details') });
       haptic('success');
-      toast('Заявка у координатора');
+      toast(api.isMock ? 'Заявка сохранена в демо' : 'Заявка сохранена');
       go('#/mentors', { replace: true });
     } catch (error) {
       haptic('error');
@@ -1567,7 +1576,7 @@ function openFeedback({ type = 'idea', subject = '' } = {}) {
       ${subject ? `<p class="hint small">Про: ${esc(subject)}</p>` : ''}
       <label class="field"><span class="sr-only">Текст</span><textarea name="text" rows="4" placeholder="${esc(FEEDBACK_TYPES.find(t => t.id === type)?.placeholder ?? '')}"></textarea></label>
       <button class="btn orange" type="submit">Отправить ${icons.arrowRight(20)}</button>
-      <p class="hint small">Ответ придёт в ITAM.Bot. Апелляции по посещениям смотрит организатор занятия.</p>
+      <p class="hint small">${api.isMock ? 'В демо сообщение сохранится только на этом устройстве.' : 'Сообщение сохранится в приложении.'}</p>
     </form>`);
   const form = dialog.querySelector('form');
   form.addEventListener('change', () => {
@@ -1579,7 +1588,7 @@ function openFeedback({ type = 'idea', subject = '' } = {}) {
       await api.sendFeedback({ type: form.type.value, text: form.text.value, subject: subject || null });
       haptic('success');
       dialog.close();
-      toast('Спасибо! Сообщение отправлено');
+      toast(api.isMock ? 'Сообщение сохранено в демо' : 'Спасибо! Сообщение отправлено');
     } catch (error) {
       toast(error.message);
     }

@@ -10,20 +10,31 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-//go:embed mentors.demo.json
+//go:embed mentors.json
 var mentorData []byte
 
+type mentorLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
 type mentorCard struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Role       string   `json:"role"`
-	Badge      string   `json:"badge"`
-	Experience string   `json:"experience"`
-	Directions []string `json:"directions"`
-	Topics     []string `json:"topics"`
-	Format     string   `json:"format"`
-	Color      string   `json:"color"`
-	IsDemo     bool     `json:"isDemo"`
+	Photo      string       `json:"photo"`
+	About      string       `json:"about"`
+	Audience   string       `json:"audience"`
+	Links      []mentorLink `json:"links"`
+	Accepting  bool         `json:"accepting"`
+	Source     string       `json:"source"`
+	ID         string       `json:"id"`
+	Name       string       `json:"name"`
+	Role       string       `json:"role"`
+	Badge      string       `json:"badge"`
+	Experience string       `json:"experience"`
+	Directions []string     `json:"directions"`
+	Topics     []string     `json:"topics"`
+	Format     string       `json:"format,omitempty"`
+	Color      string       `json:"color,omitempty"`
+	IsDemo     bool         `json:"isDemo"`
 }
 
 // MentorDirectory is the embedded mentor program: directions, request goals and mentor cards.
@@ -59,6 +70,10 @@ func (d *MentorDirectory) MentorName(id string) (string, bool) {
 	return "", false
 }
 
+func (d *MentorDirectory) Accepting(id string) bool {
+	return slices.ContainsFunc(d.Mentors, func(m mentorCard) bool { return m.ID == id && m.Accepting })
+}
+
 // Goals lists what a student can ask a mentor for.
 func (d *MentorDirectory) Goals() []string { return d.goals }
 
@@ -76,7 +91,7 @@ func mountMentors(public chi.Router) {
 			if direction != "" && !slices.Contains(m.Directions, direction) {
 				continue
 			}
-			text := strings.ToLower(strings.Join([]string{m.Name, m.Role, m.Experience, strings.Join(m.Directions, " "), strings.Join(m.Topics, " ")}, " "))
+			text := strings.ToLower(strings.Join([]string{m.Name, m.Role, m.About, m.Audience, m.Experience, strings.Join(m.Directions, " "), strings.Join(m.Topics, " ")}, " "))
 			if !slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(text, word) }) {
 				result = append(result, m)
 			}

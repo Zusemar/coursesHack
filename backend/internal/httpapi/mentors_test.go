@@ -19,24 +19,29 @@ func TestMentorDirectory(t *testing.T) {
 		Directions []string
 	}
 	get("/program", &program)
-	if !program.IsDemo || len(program.Directions) == 0 {
-		t.Fatal("missing demo flag or directions")
+	if program.IsDemo || len(program.Directions) == 0 {
+		t.Fatal("expected real program with directions")
 	}
 	var cards []mentorCard
 	get("", &cards)
-	if len(cards) != 5 {
+	if len(cards) != 35 {
 		t.Fatal(len(cards))
 	}
 	for _, c := range cards {
 		var detail mentorCard
 		get("/"+c.ID, &detail)
-		if !detail.IsDemo || detail.Name != c.Name || len(detail.Topics) == 0 {
+		if detail.IsDemo || detail.Name != c.Name || detail.Photo == "" || detail.Source == "" || detail.Accepting != c.Accepting {
 			t.Fatal(detail)
 		}
 	}
-	get("?direction=Backend&q=go", &cards)
-	if len(cards) != 1 || cards[0].ID != "ilya" {
+	get("?direction=Backend&q=Kaspersky+Артамонов", &cards)
+	if len(cards) != 1 || cards[0].ID != "danila-artamonov" {
 		t.Fatal(cards)
+	}
+	directory := Mentors()
+	directory.Mentors[0].Accepting = false
+	if directory.Accepting(directory.Mentors[0].ID) || len(directory.Goals()) != 4 {
+		t.Fatal("invalid request options")
 	}
 	get("?direction=unknown", &cards)
 	if cards == nil || len(cards) > 0 {

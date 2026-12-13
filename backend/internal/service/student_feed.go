@@ -42,6 +42,7 @@ type HistoryItem struct {
 }
 
 type studentFeedRepository interface {
+	OpenHomework(context.Context, int64) ([]domain.Homework, error)
 	LoadScheduledActivities(ctx context.Context, now time.Time, viewerID int64) ([]ActivityRecord, error)
 	LoadRecommendationData(ctx context.Context, now time.Time, viewerID int64) (RecommendationData, error)
 	SetRecommendationHidden(ctx context.Context, user domain.Identity, id string, hidden bool) error

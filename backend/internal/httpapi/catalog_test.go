@@ -77,7 +77,7 @@ func TestCatalogHTTP(t *testing.T) {
 		course: func(id string) (service.CourseDetail, error) {
 			return service.CourseDetail{
 				CourseSummary: service.CourseSummary{Course: domain.Course{CourseRef: domain.CourseRef{ID: id}}},
-				Lessons:       []service.Activity{}, PastLessons: []service.PastLesson{}, Homeworks: []struct{}{},
+				Lessons:       []service.Activity{}, PastLessons: []service.PastLesson{}, Homeworks: []domain.Homework{},
 			}, nil
 		},
 		club: func(id string) (service.ClubDetail, error) {

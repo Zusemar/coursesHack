@@ -1073,3 +1073,8 @@ dialog.sheet { background: var(--card); box-shadow: none; }
 .feature-art { display: flex; flex-direction: column; justify-content: space-between; padding: 14px 16px; background: radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--tone) 70%, transparent) 0%, transparent 60%), linear-gradient(135deg, #1d1b22, #121114); }
 .feature-art span { align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.1); font-size: .75rem; font-weight: 600; }
 .feature-art b { font-size: 1.75rem; line-height: 1; letter-spacing: -.02em; }
+
+img.thumb.mentor { object-fit: cover; border-radius: 50%; }
+.person > span, .mentor-text, .steps.plain li, .note p { min-width: 0; overflow-wrap: anywhere; }
+.mentor-text { white-space: pre-line; line-height: 1.55; }
+.mentor-links { margin-block: 18px; }

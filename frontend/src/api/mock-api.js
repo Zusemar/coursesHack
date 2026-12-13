@@ -763,7 +763,7 @@ export function saveCreditApplication(draft, { submit = false } = {}) {
 export function listMentors({ query = '', direction = '' } = {}) {
   return ok(edu.mentors
     .filter(m => !direction || m.directions.includes(direction))
-    .filter(m => matches([m.name, m.role, m.experience, m.directions.join(' '), m.topics.join(' ')].join(' '), query))
+    .filter(m => matches([m.name, m.role, m.about, m.audience, m.experience, m.directions.join(' '), m.topics.join(' ')].join(' '), query))
     .sort((a, b) => Number(b.accepting) - Number(a.accepting)));
 }
 
@@ -780,9 +780,10 @@ export function getMentor(id) {
 
 // POST /api/mentor-requests { mentorId | null, goal, details }
 export function sendMentorRequest({ mentorId = null, goal, details }) {
-  if (!goal) return fail('INVALID', 'Выберите, с чем нужна помощь');
+  if (!edu.mentorProgram.goals.includes(goal)) return fail('INVALID', 'Выберите, с чем нужна помощь');
   if (String(details ?? '').trim().length < 10) return fail('INVALID', 'Опишите запрос хотя бы парой предложений');
   const mentor = mentorId ? edu.mentors.find(item => item.id === mentorId) : null;
+  if (mentorId && !mentor) return fail('NOT_FOUND', 'Ментор не найден');
   if (mentor && !mentor.accepting) return fail('CLOSED', 'Ментор сейчас не принимает заявки');
   const state = load();
   const request = {

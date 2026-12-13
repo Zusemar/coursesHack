@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   addToPlans, advanceOnboarding, completeOnboarding, getCalendar, getCalendarWindow, getCatalog, getHome, listInstitutes,
   getNotificationSettings, getRecommendations, getStats, removeFromPlans, setNotifications, sendRecommendationFeedback, skipOnboarding, updateEducation,
-  listMentorRequests, sendFeedback, sendMentorRequest,
+  getHomework, submitHomework, listMentorRequests, sendFeedback, sendMentorRequest,
 } from './http-api.js';
 import { lastEventDay } from '../format.js';
 import { getCreditApplication, getCreditOptions, listCreditApplications, saveCreditApplication } from './http-api.js';
@@ -193,9 +193,9 @@ test('менторство запрашивает программу, списо
   const spy = t.mock.method(globalThis, 'fetch', async () => Response.json([]));
   await getMentorProgram();
   await listMentors({ direction: 'Backend', query: 'Go' });
-  await getMentor('ilya');
+  await getMentor('danila-artamonov');
   assert.deepEqual(spy.mock.calls.map(call => call.arguments[0]), [
-    '/api/mentors/program', '/api/mentors?q=Go&direction=Backend', '/api/mentors/ilya',
+    '/api/mentors/program', '/api/mentors?q=Go&direction=Backend', '/api/mentors/danila-artamonov',
   ]);
 });
 
@@ -249,13 +249,13 @@ test('заявки менторам и обратная связь уходят 
     return Response.json(path === '/api/feedback' ? { id: 'fb-1' } : created, { status: 201 });
   });
   assert.deepEqual(await sendMentorRequest({ goal: created.goal, details: created.details }), created);
-  await sendMentorRequest({ mentorId: 'ilya', goal: created.goal, details: created.details });
+  await sendMentorRequest({ mentorId: 'danila-artamonov', goal: created.goal, details: created.details });
   assert.deepEqual(await listMentorRequests(), [created]);
   assert.deepEqual(await sendFeedback({ type: 'appeal', text: 'Был на занятии', subject: 'Go: урок 3' }), { id: 'fb-1' });
   await sendFeedback({ type: 'idea', text: 'Тёмная тема' });
   assert.deepEqual(calls.map(({ path, method, body }) => [path, method, body && JSON.parse(body)]), [
     ['/api/mentor-requests', 'POST', { mentorId: null, goal: created.goal, details: created.details }],
-    ['/api/mentor-requests', 'POST', { mentorId: 'ilya', goal: created.goal, details: created.details }],
+    ['/api/mentor-requests', 'POST', { mentorId: 'danila-artamonov', goal: created.goal, details: created.details }],
     ['/api/me/mentor-requests', 'GET', undefined],
     ['/api/feedback', 'POST', { type: 'appeal', subject: 'Go: урок 3', text: 'Был на занятии' }],
     ['/api/feedback', 'POST', { type: 'idea', subject: null, text: 'Тёмная тема' }],
@@ -268,4 +268,15 @@ test('ошибка валидации заявки ментору передаё
     Response.json({ code: 'INVALID_ARGUMENT', message: 'Опишите запрос хотя бы парой предложений' }, { status: 400 }));
   await assert.rejects(sendMentorRequest({ goal: 'Выбрать направление', details: 'мало' }),
     { status: 400, code: 'INVALID_ARGUMENT', message: 'Опишите запрос хотя бы парой предложений' });
+});
+
+test('задание и ответ используют HTTP и не передают идентификатор студента', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ status: 'submitted' }));
+  await getHomework('a/b');
+  const result = await submitHomework('a/b', { answer: 'Ответ', userId: 1 });
+  assert.equal(result.status, 'submitted');
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [path, init] }) => [path, init.method, init.body]), [
+    ['/api/homeworks/a%2Fb', 'GET', undefined],
+    ['/api/homeworks/a%2Fb/submissions', 'POST', JSON.stringify({ answer: 'Ответ' })],
+  ]);
 });

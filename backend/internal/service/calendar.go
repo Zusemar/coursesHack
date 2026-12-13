@@ -33,6 +33,7 @@ type CalendarItem struct {
 }
 
 type CalendarDeadline struct {
+	HomeworkID string
 	ID         string
 	ActivityID string
 	Title      string
@@ -92,6 +93,15 @@ func (s *StudentFeed) Calendar(ctx context.Context, viewerID int64, start, end t
 				ID: activity.ID + "-deadline", ActivityID: activity.ID,
 				Title: activity.Title, Kind: activity.Kind, Date: *date, Mine: mine,
 			})
+		}
+	}
+	open, err := s.repository.OpenHomework(ctx, viewerID)
+	if err != nil {
+		return Calendar{}, err
+	}
+	for _, h := range open {
+		if d := h.Deadline; d != nil && !d.Before(start) && d.Before(end) {
+			result.Deadlines = append(result.Deadlines, CalendarDeadline{ID: "homework-" + h.ID + "-deadline", HomeworkID: h.ID, Title: h.Title, Kind: "homework", Date: *d, Mine: true})
 		}
 	}
 	slices.SortFunc(result.Items, func(a, b CalendarItem) int {

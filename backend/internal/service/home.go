@@ -17,7 +17,7 @@ type Home struct {
 	Services        []domain.ITAMService
 	NewEvents       []Activity
 	Recommendations []Recommendation
-	Homework        []struct{}
+	Homework        []domain.Homework
 	HasPreferences  bool
 	Campus          string
 }
@@ -40,6 +40,11 @@ func (s *StudentFeed) Home(ctx context.Context, viewerID int64) (Home, error) {
 	home := buildHome(records, now)
 	home.HasPreferences = len(data.Interests) > 0
 	home.Recommendations = recommend(records, data, now, HomeRecommendationLimit)
+	open, err := s.repository.OpenHomework(ctx, viewerID)
+	if err != nil {
+		return Home{}, err
+	}
+	home.Homework = open[:min(2, len(open))]
 	return home, nil
 }
 
@@ -50,7 +55,7 @@ func buildHome(records []ActivityDetail, now time.Time) Home {
 			{ID: "mentors", Title: "Менторы", Icon: "cap"},
 			{ID: "clubs", Title: "Клубы", Icon: "users"},
 		},
-		Highlights: []Activity{}, NewEvents: []Activity{}, Recommendations: []Recommendation{}, Homework: []struct{}{},
+		Highlights: []Activity{}, NewEvents: []Activity{}, Recommendations: []Recommendation{}, Homework: []domain.Homework{},
 		Campus: "МИСИС",
 	}
 	var events []Activity

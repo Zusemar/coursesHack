@@ -21,6 +21,9 @@ type CatalogListingData struct {
 }
 
 type catalogRepository interface {
+	homeworkReader
+	LoadHomework(context.Context, int64, string) (domain.Homework, error)
+	SaveSubmission(context.Context, int64, string, string) (domain.Homework, error)
 	LoadListing(ctx context.Context, now time.Time, viewerID int64, includeCourses bool) (CatalogListingData, error)
 	LoadActivity(ctx context.Context, now time.Time, viewerID int64, id string) (record ActivityRecord, guestPass bool, err error)
 	LoadClub(ctx context.Context, now time.Time, viewerID int64, id string) (domain.Club, []ActivityRecord, error)

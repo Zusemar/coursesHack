@@ -97,7 +97,7 @@ type CourseDetail struct {
 	Progress    CourseProgress
 	Lessons     []Activity
 	PastLessons []PastLesson
-	Homeworks   []struct{}
+	Homeworks   []domain.Homework
 }
 
 type Section struct {

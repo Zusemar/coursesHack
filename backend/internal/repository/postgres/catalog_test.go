@@ -224,15 +224,16 @@ func TestPostgresCatalog(t *testing.T) {
 		if err := postgres.SeedDemo(ctx, conn.Conn()); err != nil {
 			t.Fatal(err)
 		}
-		var courses, clubs, activities, sessions int
+		var courses, clubs, activities, sessions, homework int
 		err = conn.QueryRow(ctx, `
 			SELECT (SELECT count(*) FROM courses WHERE is_demo),
 			       (SELECT count(*) FROM clubs WHERE is_demo),
 			       (SELECT count(*) FROM activities WHERE is_demo),
-			       (SELECT count(*) FROM activity_sessions s JOIN activities a ON s.activity_id = a.id WHERE a.is_demo)
-		`).Scan(&courses, &clubs, &activities, &sessions)
-		if err != nil || courses != 5 || clubs != 7 || activities != 21 || sessions != 19 {
-			t.Fatalf("demo counts: courses=%d, clubs=%d, activities=%d, sessions=%d, err=%v", courses, clubs, activities, sessions, err)
+			       (SELECT count(*) FROM activity_sessions s JOIN activities a ON s.activity_id = a.id WHERE a.is_demo),
+ (SELECT count(*) FROM homeworks h JOIN courses c ON h.course_id=c.id WHERE c.is_demo)
+		`).Scan(&courses, &clubs, &activities, &sessions, &homework)
+		if err != nil || courses != 5 || clubs != 7 || activities != 21 || sessions != 19 || homework != 5 {
+			t.Fatalf("demo counts: courses=%d, clubs=%d, activities=%d, sessions=%d, homework=%d, err=%v", courses, clubs, activities, sessions, homework, err)
 		}
 		demo, err := store.Activity(ctx, 0, "intern-backend")
 		if err != nil || !demo.IsDemo || demo.ExternalURL != nil || demo.SourceName == nil ||

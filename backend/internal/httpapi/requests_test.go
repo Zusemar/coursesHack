@@ -53,7 +53,7 @@ func (s *fakeRequestStore) CreateFeedback(_ context.Context, _ domain.Identity, 
 
 func TestMentorDirectoryLookup(t *testing.T) {
 	directory := Mentors()
-	if name, ok := directory.MentorName("ilya"); !ok || name != "Илья Сафонов" {
+	if name, ok := directory.MentorName("danila-artamonov"); !ok || name != "Данила Артамонов" {
 		t.Fatal(name, ok)
 	}
 	if _, ok := directory.MentorName("unknown"); ok {
@@ -98,9 +98,9 @@ func TestRequestsWithFakeStore(t *testing.T) {
 	requireAPIError(t, profileRequest(router, "POST", mentorRequestsPath, "application/json",
 		`{"mentorId":"nobody","goal":"`+validGoal+`",`+details+`}`, alice), 404, "NOT_FOUND")
 
-	code, body := post(mentorRequestsPath, `{"mentorId":"ilya","goal":"`+validGoal+`","details":"  Хочу разобрать проект перед хакатоном "}`, alice)
+	code, body := post(mentorRequestsPath, `{"mentorId":"danila-artamonov","goal":"`+validGoal+`","details":"  Хочу разобрать проект перед хакатоном "}`, alice)
 	var created mentorRequestResponse
-	if code != 201 || json.Unmarshal([]byte(body), &created) != nil || created.MentorName == nil || *created.MentorName != "Илья Сафонов" ||
+	if code != 201 || json.Unmarshal([]byte(body), &created) != nil || created.MentorName == nil || *created.MentorName != "Данила Артамонов" ||
 		created.Details != "Хочу разобрать проект перед хакатоном" || created.Status != "review" || created.StatusLabel != "У координатора" {
 		t.Fatalf("create: %d %s", code, body)
 	}
@@ -118,7 +118,7 @@ func TestRequestsWithFakeStore(t *testing.T) {
 		}
 		return result
 	}
-	if mine := list(alice); len(mine) != 2 || mine[0].MentorID != nil || *mine[1].MentorID != "ilya" {
+	if mine := list(alice); len(mine) != 2 || mine[0].MentorID != nil || *mine[1].MentorID != "danila-artamonov" {
 		t.Fatalf("alice: %+v", mine)
 	}
 	if other := list(bob); len(other) != 0 {
@@ -169,7 +169,7 @@ func TestPostgresRequests(t *testing.T) {
 		}
 		return resp.Body.Bytes()
 	}
-	post(mentorRequestsPath, `{"mentorId":"anna","goal":"Подготовиться к собеседованию","details":"Посмотрите моё портфолио, пожалуйста"}`, alice)
+	post(mentorRequestsPath, `{"mentorId":"arseniy-koveshnikov","goal":"Подготовиться к собеседованию","details":"Посмотрите моё портфолио, пожалуйста"}`, alice)
 	post(mentorRequestsPath, `{"mentorId":null,"goal":"`+validGoal+`","details":"Ищу ментора для команды на хакатон"}`, alice)
 	post(feedbackPath, `{"type":"appeal","subject":"Go: урок 3","text":"Я был на занятии, но отметки нет"}`, bob)
 
@@ -177,7 +177,7 @@ func TestPostgresRequests(t *testing.T) {
 	var mine []mentorRequestResponse
 	if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &mine) != nil || len(mine) != 2 ||
 		mine[0].MentorID != nil || mine[0].Goal != validGoal ||
-		mine[1].MentorName == nil || *mine[1].MentorName != "Анна Левина" || mine[1].StatusLabel != "У координатора" || mine[1].ID == "" {
+		mine[1].MentorName == nil || *mine[1].MentorName != "Арсений Ковешников" || mine[1].StatusLabel != "У координатора" || mine[1].ID == "" {
 		t.Fatalf("alice requests: %d %s", resp.Code, resp.Body)
 	}
 	if resp := profileRequest(router, "GET", myMentorRequestsPath, "", "", bob); resp.Code != 200 || strings.TrimSpace(resp.Body.String()) != "[]" {

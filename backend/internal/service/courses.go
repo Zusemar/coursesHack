@@ -21,7 +21,10 @@ func (s *Catalog) Course(ctx context.Context, viewerID int64, id string) (Course
 	course := CourseDetail{CourseSummary: CourseSummary{Course: current}}
 	course.Lessons = make([]Activity, 0, len(records))
 	course.PastLessons = make([]PastLesson, 0, len(records))
-	course.Homeworks = []struct{}{}
+	course.Homeworks, err = s.repository.CourseHomework(ctx, viewerID, id)
+	if err != nil {
+		return CourseDetail{}, err
+	}
 	for _, record := range records {
 		lesson := record.Prepare(now).Activity
 		attended := course.Progress.countVisit(record.Sessions)
@@ -64,6 +67,15 @@ func (s *Catalog) MyCourses(ctx context.Context, viewerID int64) ([]MyCourse, er
 	for i, course := range courses {
 		result[i].Course = course
 		byID[course.ID] = &result[i]
+	}
+	open, err := s.repository.OpenHomework(ctx, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range open {
+		if course := byID[h.Course.ID]; course != nil {
+			course.OpenHomework++
+		}
 	}
 	for _, record := range lessons {
 		lesson := record.Prepare(now).Activity

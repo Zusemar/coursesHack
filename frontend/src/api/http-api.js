@@ -56,6 +56,10 @@ export function getCatalog({ query = '', category = '', scope = '' } = {}) {
 export const getActivity = id => request(activityPath(id));
 export const getSimilar = (id, { limit = 3 } = {}) => request(`${activityPath(id)}/similar?limit=${encodeURIComponent(limit)}`);
 export const getClub = id => request(`/api/clubs/${encodeURIComponent(id)}`);
+const homeworkPath = id => `/api/homeworks/${encodeURIComponent(id)}`;
+export const getHomework = id => request(homeworkPath(id));
+export const submitHomework = (id, { answer }) =>
+  request(`${homeworkPath(id)}/submissions`, { method: 'POST', body: { answer } });
 export const getCourse = id => request(coursePath(id));
 export const register = id => request(`${activityPath(id)}/registrations`, { method: 'POST' });
 export const cancelRegistration = id => request(`${activityPath(id)}/registrations/me`, { method: 'DELETE' });

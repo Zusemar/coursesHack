@@ -7,7 +7,7 @@ export const isMock = new URLSearchParams(globalThis.location?.search).get('api'
 export const {
   getMentorProgram, listMentors, getMentor,
   sendMentorRequest, listMentorRequests, sendFeedback,
-  getMe, listInstitutes, listInterestOptions, setInterests, getCatalog, getActivity, getSimilar, getClub, getCourse,
+  getMe, listInstitutes, listInterestOptions, setInterests, getCatalog, getActivity, getSimilar, getClub, getCourse, getHomework, submitHomework,
   register, cancelRegistration, enroll, leaveCourse, listMyCourses, addToPlans, removeFromPlans,
   getCalendar, getHome, getRecommendations, sendRecommendationFeedback, completeOnboarding, updateEducation,
   checkIn, listAttendances, getStats, getNotificationSettings, setNotifications,
