@@ -17,6 +17,9 @@
 
 	handle {
 		root * /srv
+		# Files have no version in their names: make browsers and Telegram
+		# revalidate them (ETag) so a deploy reaches users on the next open.
+		header Cache-Control "no-cache"
 		@private path /server.mjs /package.json /README.md /src/api/*.test.js
 		respond @private 404
 		file_server
