@@ -104,7 +104,10 @@ func toHomeResponse(home service.Home) homeResponse {
 
 func toITAMServiceResponse(item domain.ITAMService) itamServiceResponse {
 	response := itamServiceResponse{ID: item.ID, Title: item.Title, Icon: item.Icon, URL: item.URL}
-	if item.ID == "clubs" {
+	if item.ID == "mentors" {
+		route := "#/mentors"
+		response.Route = &route
+	} else if item.ID == "clubs" {
 		route := "#/catalog/club"
 		response.Route = &route
 	}

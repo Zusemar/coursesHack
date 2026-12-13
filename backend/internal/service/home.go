@@ -44,8 +44,11 @@ func (s *StudentFeed) Home(ctx context.Context, viewerID int64) (Home, error) {
 
 func buildHome(records []ActivityDetail, now time.Time) Home {
 	home := Home{
-		Upcoming:  nextRegisteredActivity(records, now),
-		Services:  []domain.ITAMService{{ID: "clubs", Title: "Клубы", Icon: "peaks"}},
+		Upcoming: nextRegisteredActivity(records, now),
+		Services: []domain.ITAMService{
+			{ID: "mentors", Title: "Менторы", Icon: "chat"},
+			{ID: "clubs", Title: "Клубы", Icon: "peaks"},
+		},
 		NewEvents: []Activity{}, Recommendations: []Recommendation{}, Homework: []struct{}{},
 		Campus: "МИСИС",
 	}
