@@ -185,3 +185,14 @@ test('события и CSV используют Telegram-авторизацию
   ]);
   assert.ok(spy.mock.calls.every(c => c.arguments[1].headers.Authorization === 'tma test-data'));
 });
+
+test('менторство запрашивает программу, список с фильтром и профиль через API', async t => {
+  const { getMentorProgram, listMentors, getMentor } = await import('./http-api.js');
+  const spy = t.mock.method(globalThis, 'fetch', async () => Response.json([]));
+  await getMentorProgram();
+  await listMentors({ direction: 'Backend', query: 'Go' });
+  await getMentor('ilya');
+  assert.deepEqual(spy.mock.calls.map(call => call.arguments[0]), [
+    '/api/mentors/program', '/api/mentors?q=Go&direction=Backend', '/api/mentors/ilya',
+  ]);
+});

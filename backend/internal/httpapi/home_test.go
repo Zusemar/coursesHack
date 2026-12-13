@@ -106,8 +106,8 @@ func TestPostgresHome(t *testing.T) {
 		}
 		requireRecommendations(newUser.Recommendations, "go-deadline", "go-meetup", "design", "lesson", "later")
 		if len(guest.NewEvents) != 4 || guest.NewEvents[0].ID != "go-meetup" ||
-			len(guest.Services) != 1 || guest.Services[0].URL != nil || guest.Services[0].Route == nil ||
-			*guest.Services[0].Route != "#/catalog/club" {
+			len(guest.Services) != 2 || guest.Services[0].URL != nil || guest.Services[0].Route == nil ||
+			*guest.Services[0].Route != "#/mentors" || guest.Services[1].Route == nil || *guest.Services[1].Route != "#/catalog/club" {
 			t.Fatalf("public blocks: %+v", guest)
 		}
 	})

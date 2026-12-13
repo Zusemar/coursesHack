@@ -45,6 +45,7 @@ func NewRouter(ping func(context.Context) error, catalog catalogReads, feed stud
 
 	public := router.With(authorize(verifier, false))
 	mountCatalog(public, catalog)
+	mountMentors(public)
 	personal := router.With(authorize(verifier, true))
 	mountProfile(public, personal, profiles)
 	mountActivityActions(personal, participation, catalog)

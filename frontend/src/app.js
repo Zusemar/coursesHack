@@ -16,7 +16,7 @@ const TABS = [
 ];
 const guest = !api.isMock && !inTelegram;
 const mainRoute = guest ? '#/catalog' : '#/';
-const HTTP_SCREENS = ['', 'catalog', 'my', 'profile', 'activity', 'club', 'course', 'stats'];
+const HTTP_SCREENS = ['', 'catalog', 'my', 'profile', 'activity', 'club', 'course', 'stats', 'mentors', 'mentor'];
 const KIND_LABEL = { course: 'Урок курса', hackathon: 'Хакатон', internship: 'Стажировка', meetup: 'Митап', club: 'Клуб' };
 // Где проходит: редкий фильтр, поэтому не отдельный переключатель, а первый чип ряда со шторкой.
 const SCOPES = [
@@ -367,6 +367,7 @@ function renderCatalog(category = '') {
   page(`
     ${mainBar()}
     ${pageHead('', 'Каталог')}
+    ${guest ? `<nav class="tiles" aria-label="Сервисы ITAM"><a class="tile" href="#/mentors"><span class="tile-icon chat">${icons.chat(22)}</span><strong>Менторы</strong></a></nav>` : ''}
     <label class="search">
       ${icons.search(22)}
       <span class="sr-only">Поиск по каталогу</span>
@@ -951,11 +952,11 @@ async function renderProfile(token) {
     <div class="section-head"><h2>Мои курсы</h2><a class="more" href="#/catalog/course" data-tab>Все курсы ${icons.arrowRight(16)}</a></div>
     ${courses.length ? `<div class="rows">${courses.map(courseRow).join('')}</div>` : '<p class="muted">Вы пока не записаны на курсы ITAM Education.</p>'}
 
-    ${api.isMock ? `<h2>Учёба и развитие</h2>
+    <h2>Учёба и развитие</h2>
     <div class="rows">
-      ${user.fromMisis ? linkRow({ href: '#/credits', icon: 'trophy', title: 'Перезачёт предметов', meta: creditNote }) : ''}
-      ${linkRow({ href: '#/mentors', icon: 'chat', title: 'Менторство', meta: activeRequest ? `${activeRequest.mentorName ? `Запрос: ${activeRequest.mentorName}` : 'Подбор ментора'} — у координатора` : 'Выпускники ITAM помогут с проектом и карьерой' })}
-    </div>` : ''}
+      ${api.isMock && user.fromMisis ? linkRow({ href: '#/credits', icon: 'trophy', title: 'Перезачёт предметов', meta: creditNote }) : ''}
+      ${linkRow({ href: '#/mentors', icon: 'chat', title: 'Менторство', meta: activeRequest ? `${activeRequest.mentorName ? `Запрос: ${activeRequest.mentorName}` : 'Подбор ментора'} — у координатора` : api.isMock ? 'Выпускники ITAM помогут с проектом и карьерой' : 'Направления и профили менторов · демо' })}
+    </div>
 
     <div class="section-head"><h2>Интересы</h2><button class="more" type="button" data-action="interests">Изменить ${icons.arrowRight(16)}</button></div>
     <div class="chips wrap">${user.interests.length ? user.interests.map(item => `<span class="chip lavender">${esc(item)}</span>`).join('') : '<button class="chip" type="button" data-action="interests">+ Добавить</button>'}</div>
@@ -1403,22 +1404,23 @@ function mentorAvatar(mentor) {
 }
 
 function mentorRow(mentor) {
-  return `<a class="row" href="#/mentor/${esc(mentor.id)}">${mentorAvatar(mentor)}<span class="row-body"><strong>${esc(mentor.name)}</strong><small>${esc(mentor.role)}</small>${mentor.accepting ? '' : `<span class="status">${esc(mentor.nextWindow ?? 'Сейчас без записи')}</span>`}</span>${icons.arrowRight(18)}</a>`;
+  return `<a class="row" href="#/mentor/${esc(mentor.id)}">${mentorAvatar(mentor)}<span class="row-body"><strong>${esc(mentor.name)}</strong><small>${esc(mentor.role)}</small>${mentor.isDemo || mentor.accepting ? '' : `<span class="status">${esc(mentor.nextWindow ?? 'Сейчас без записи')}</span>`}</span>${icons.arrowRight(18)}</a>`;
 }
 
 async function renderMentors(token) {
-  const [program, mentors, requests] = await Promise.all([api.getMentorProgram(), api.listMentors({ direction: ui.mentorDirection }), api.listMentorRequests()]);
+  const [program, mentors, requests] = await Promise.all([api.getMentorProgram(), api.listMentors({ direction: ui.mentorDirection }), api.isMock ? api.listMentorRequests() : []]);
   if (token !== ui.token) return;
   const active = requests[0];
   page(`
     ${innerBar()}
     ${pageHead('ITAM.Alumni', 'Менторство', program.about)}
+    ${program.isDemo ? '<p class="muted">Демонстрационные профили. Запись пока недоступна.</p>' : ''}
     ${active ? `<div class="note accent"><strong>Ваш запрос${active.mentorName ? `: ${esc(active.mentorName)}` : ' на подбор ментора'}</strong><p>${esc(active.statusLabel)} · ${esc(active.goal)}</p></div>` : ''}
-    <a class="promo" href="#/mentor-request">
+    ${api.isMock ? `<a class="promo" href="#/mentor-request">
       <span class="promo-icon">${icons.sparkle(24)}</span>
       <span class="promo-body"><strong>Не знаете, кого выбрать?</strong><small>Опишите запрос — координатор подберёт ментора</small></span>
       ${icons.arrowRight(20)}
-    </a>
+    </a>` : ''}
     <div class="chips" role="group" aria-label="Направление">
       ${['', ...program.directions].map(dir => `<button class="chip ${ui.mentorDirection === dir ? 'on' : ''}" type="button" data-action="mentor-direction" data-direction="${esc(dir)}" aria-pressed="${ui.mentorDirection === dir}">${esc(dir || 'Все')}</button>`).join('')}
     </div>
@@ -1427,17 +1429,19 @@ async function renderMentors(token) {
 }
 
 async function renderMentor(id, token) {
-  const mentor = await api.getMentor(id).catch(() => null);
+  const mentor = await api.getMentor(id).catch(emptyIfNotFound);
   if (token !== ui.token) return;
   if (!mentor) return page(`${innerBar()}<p class="empty">Ментор не найден.</p>`, { inner: true });
   page(`
     ${innerBar('Менторы')}
-    <div class="person">${mentorAvatar(mentor)}<span><small class="eyebrow">${esc(mentor.badge)}</small><strong>${esc(mentor.name)}</strong><small>${esc(mentor.role)}</small></span></div>
+    <div class="person">${mentorAvatar(mentor)}<span><small class="eyebrow">${esc(mentor.badge)} ${demoMark(mentor)}</small><strong>${esc(mentor.name)}</strong><small>${esc(mentor.role)}</small></span></div>
     <p class="lead">${esc(mentor.experience)}</p>
     <h2>С чем поможет</h2>
     <ul class="steps plain">${mentor.topics.map(topic => `<li>${esc(topic)}</li>`).join('')}</ul>
     <ul class="facts"><li>${icons.clock(22)}<span><small>Формат</small>${esc(mentor.format)}</span></li></ul>
-    <div class="actions">${mentor.accepting
+    <div class="actions">${mentor.isDemo
+      ? '<p class="muted">Это пример профиля. Запись пока недоступна.</p><a class="btn ghost" href="#/mentors">Все менторы</a>'
+      : mentor.accepting
       ? `<a class="btn orange" href="#/mentor-request/${esc(mentor.id)}">Оставить заявку ${icons.arrowRight(20)}</a>`
       : `<button class="btn ghost" type="button" disabled>${esc(mentor.nextWindow ?? 'Сейчас без записи')}</button>`}</div>`, { inner: true });
 }

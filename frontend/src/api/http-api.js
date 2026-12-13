@@ -116,3 +116,8 @@ export async function analyticsCSV(from, to) {
   }
   return response.blob();
 }
+
+export const getMentorProgram = () => request('/api/mentors/program');
+export const listMentors = ({ query = '', direction = '' } = {}) =>
+  request(`/api/mentors?${new URLSearchParams({ q: query, direction })}`);
+export const getMentor = id => request(`/api/mentors/${encodeURIComponent(id)}`);

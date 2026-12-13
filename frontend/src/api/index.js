@@ -5,6 +5,7 @@ export * from './mock-api.js';
 
 export const isMock = new URLSearchParams(globalThis.location?.search).get('api') !== 'http';
 export const {
+  getMentorProgram, listMentors, getMentor,
   getMe, listInstitutes, listInterestOptions, setInterests, getCatalog, getActivity, getSimilar, getClub, getCourse,
   register, cancelRegistration, enroll, leaveCourse, listMyCourses, addToPlans, removeFromPlans,
   getCalendar, getHome, getRecommendations, sendRecommendationFeedback, completeOnboarding, updateEducation,
