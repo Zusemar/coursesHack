@@ -18,7 +18,7 @@ const TABS = [
 ];
 const guest = !api.isMock && !inTelegram;
 const mainRoute = guest ? '#/catalog' : '#/';
-const HTTP_SCREENS = ['', 'catalog', 'my', 'profile', 'activity', 'club', 'course', 'visit', 'stats', 'mentors', 'mentor'];
+const HTTP_SCREENS = ['', 'catalog', 'my', 'profile', 'activity', 'club', 'course', 'visit', 'stats', 'mentors', 'mentor', 'credits'];
 const KIND_LABEL = { course: 'Урок курса', hackathon: 'Хакатон', internship: 'Стажировка', meetup: 'Митап', club: 'Клуб' };
 // Где проходит: редкий фильтр, поэтому не отдельный переключатель, а первый чип ряда со шторкой.
 const SCOPES = [
@@ -423,7 +423,7 @@ function winsCard(wins, fromMisis) {
     <section class="wins">
       <div class="wins-head"><span class="tile-icon">${icons.trophy(22)}</span><span><strong>${wins.prizeResults} призовых результатов</strong><small>у участников ITAM с ${wins.since} года</small></span></div>
       <ul>${wins.latest.map(w => `<li><b>${esc(medal(w.place))}</b><span>${esc(w.team)} · ${esc(w.event)}<small>${esc(w.track)}</small></span></li>`).join('')}</ul>
-      ${api.isMock && fromMisis ? `<a class="btn ghost" href="#/credits/new">Засчитать свою победу в учёбу ${icons.arrowRight(20)}</a>` : ''}
+      ${fromMisis && !guest ? `<a class="btn ghost" href="#/credits/new">Засчитать свою победу в учёбу ${icons.arrowRight(20)}</a>` : ''}
     </section>`;
 }
 
@@ -969,7 +969,7 @@ async function renderProfile(token) {
   const [user, courses, stats, credits, requests, notifications, access] = await Promise.all([
     api.getMe(), api.listMyCourses(),
     api.getStats({ period: 'semester' }).catch(() => null),
-    api.isMock ? api.listCreditApplications() : [],
+    api.listCreditApplications().catch(() => []),
     api.isMock ? api.listMentorRequests() : [],
     api.getNotificationSettings().catch(() => null),
     api.isMock ? null : api.analyticsAccess().catch(() => null),
@@ -1009,7 +1009,7 @@ async function renderProfile(token) {
 
     <h2>Учёба и развитие</h2>
     <div class="rows">
-      ${api.isMock && user.fromMisis ? linkRow({ href: '#/credits', icon: 'trophy', title: 'Перезачёт предметов', meta: creditNote }) : ''}
+      ${user.fromMisis ? linkRow({ href: '#/credits', icon: 'trophy', title: 'Перезачёт предметов', meta: creditNote }) : ''}
       ${linkRow({ href: '#/mentors', icon: 'chat', title: 'Менторство', meta: activeRequest ? `${activeRequest.mentorName ? `Запрос: ${activeRequest.mentorName}` : 'Подбор ментора'} — у координатора` : api.isMock ? 'Выпускники ITAM помогут с проектом и карьерой' : 'Направления и профили менторов' })}
     </div>
 

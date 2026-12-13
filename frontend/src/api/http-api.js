@@ -127,3 +127,16 @@ export const sendAnalytics = (from, to) =>
 
 export const checkIn = ({ sessionId, code }) => request('/api/checkins', { method: 'POST', body: { sessionId, code } });
 export const listAttendances = () => request('/api/me/attendances');
+
+const creditsPath = '/api/me/credit-applications';
+const creditPath = id => `${creditsPath}/${encodeURIComponent(id)}`;
+export const getCreditOptions = () => request('/api/credits/options');
+export const listCreditApplications = () => request(creditsPath);
+export const getCreditApplication = id => request(creditPath(id));
+// Черновик без id создаётся POST, существующий обновляется PUT; submit: true отправляет комиссии.
+export function saveCreditApplication({ id, type, competition, result, contribution, proofs }, { submit = false } = {}) {
+  const body = {
+    type: type || null, competition: competition ?? '', result: result ?? '', contribution: contribution ?? '', proofs: proofs ?? [], submit,
+  };
+  return id ? request(creditPath(id), { method: 'PUT', body }) : request(creditsPath, { method: 'POST', body });
+}
