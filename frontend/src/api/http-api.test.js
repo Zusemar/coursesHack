@@ -161,3 +161,27 @@ test('уведомления читают и меняют настройку ч�
     ['/api/me/notifications', 'PUT', '{"enabled":true}'],
   ]);
 });
+
+test('события и CSV используют Telegram-авторизацию без идентификатора студента в URL', async t => {
+  const { analyticsAccess, analyticsCSV, recordSignal } = await import('./http-api.js');
+  const previous = globalThis.Telegram;
+  t.after(() => { globalThis.Telegram = previous; });
+  globalThis.Telegram = undefined;
+  const spy = t.mock.method(globalThis, 'fetch', async path => {
+    if (path.endsWith('analytics-access')) return Response.json({ export: true });
+    if (path.includes('/export?')) return new Response('С;По', { headers: { 'Content-Type': 'text/csv' } });
+    return new Response(null, { status: 204 });
+  });
+  await recordSignal('activity', 'abc', 'view');
+  assert.equal(spy.mock.calls.length, 0);
+  globalThis.Telegram = { WebApp: { initData: 'test-data' } };
+  assert.equal((await analyticsAccess()).export, true);
+  await recordSignal('activity', 'abc', 'outbound');
+  const file = await analyticsCSV('2026-12-01', '2026-12-13');
+  assert.equal(await file.text(), 'С;По');
+  assert.deepEqual(spy.mock.calls.map(c => c.arguments[0]), [
+    '/api/me/analytics-access', '/api/me/analytics/activity/abc/outbound',
+    '/api/directorate/analytics/export?from=2026-12-01&to=2026-12-13',
+  ]);
+  assert.ok(spy.mock.calls.every(c => c.arguments[1].headers.Authorization === 'tma test-data'));
+});

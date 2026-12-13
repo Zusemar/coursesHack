@@ -125,3 +125,14 @@ func TestNotificationsConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestDirectorateIDs(t *testing.T) {
+	t.Setenv("PGDATABASE", "itam")
+	for raw, want := range map[string]int{"": 0, "12, 34,12": 2, "0": -1, "12,bad": -1, "12,": -1} {
+		t.Setenv("DIRECTORATE_TELEGRAM_IDS", raw)
+		cfg, err := Load()
+		if (err != nil) != (want < 0) || err == nil && len(cfg.Directorate) != want {
+			t.Errorf("%q: %v %v", raw, cfg.Directorate, err)
+		}
+	}
+}

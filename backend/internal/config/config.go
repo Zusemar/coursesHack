@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 )
 
 type Config struct {
+	Directorate      map[int64]bool
 	HTTPAddr         string
 	Database         *pgxpool.Config
 	TelegramBotToken string
@@ -49,7 +51,18 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	allowed := make(map[int64]bool)
+	if raw := strings.TrimSpace(os.Getenv("DIRECTORATE_TELEGRAM_IDS")); raw != "" {
+		for _, part := range strings.Split(raw, ",") {
+			id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
+			if err != nil || id < 1 || id > 4503599627370496 {
+				return Config{}, errors.New("invalid DIRECTORATE_TELEGRAM_IDS")
+			}
+			allowed[id] = true
+		}
+	}
 	return Config{
+		Directorate:      allowed,
 		HTTPAddr:         addr,
 		Database:         database,
 		TelegramBotToken: os.Getenv("TELEGRAM_BOT_TOKEN"),

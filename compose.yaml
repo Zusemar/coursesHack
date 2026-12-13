@@ -39,6 +39,7 @@ services:
     environment:
       <<: *db-env
       APP_ENV: ${APP_ENV:-production}
+      DIRECTORATE_TELEGRAM_IDS: ${DIRECTORATE_TELEGRAM_IDS:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       DEV_AUTH_TOKEN: ${DEV_AUTH_TOKEN:-}
       NOTIFICATIONS: ${NOTIFICATIONS:-on}
