@@ -103,7 +103,7 @@ func TestPostgresDirectorate(t *testing.T) {
 		t.Fatalf("conversions: %v", rows[1])
 	}
 	for _, row := range rows {
-		if row[4] == "go-hack" && (row[5] != "' =1+1;Test" || strings.Join(row[18:], ",") != "1,3,2,,100.0,33.3,1") {
+		if row[4] == "go-hack" && (row[5] != "' =1+1;Test" || strings.Join(row[18:], ",") != "1,3,2,,100.0,33.3,1,0") {
 			t.Fatalf("card %v", row)
 		}
 	}

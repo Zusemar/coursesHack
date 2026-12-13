@@ -15,6 +15,7 @@ type Config struct {
 	Directorate      map[int64]bool
 	HTTPAddr         string
 	Database         *pgxpool.Config
+	CheckinSecret    string
 	TelegramBotToken string
 	DevAuthToken     string
 	Notifications    Notifications
@@ -61,7 +62,14 @@ func Load() (Config, error) {
 			allowed[id] = true
 		}
 	}
+	secret := os.Getenv("CHECKIN_SECRET")
+	if secret == "" {
+		secret = os.Getenv("TELEGRAM_BOT_TOKEN")
+	} else if len(strings.TrimSpace(secret)) < 32 {
+		return Config{}, errors.New("CHECKIN_SECRET requires at least 32 characters")
+	}
 	return Config{
+		CheckinSecret:    secret,
 		Directorate:      allowed,
 		HTTPAddr:         addr,
 		Database:         database,

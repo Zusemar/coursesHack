@@ -124,3 +124,6 @@ export const getMentor = id => request(`/api/mentors/${encodeURIComponent(id)}`)
 
 export const sendAnalytics = (from, to) =>
   request(`/api/directorate/analytics/send?${new URLSearchParams({ from, to })}`, { method: 'POST' });
+
+export const checkIn = ({ sessionId, code }) => request('/api/checkins', { method: 'POST', body: { sessionId, code } });
+export const listAttendances = () => request('/api/me/attendances');

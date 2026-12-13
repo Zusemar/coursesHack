@@ -39,7 +39,8 @@ func newNotifier(cfg config.Config, pool *pgxpool.Pool) *service.Notifier {
 func newHTTPServer(cfg config.Config, pool *pgxpool.Pool) *http.Server {
 	verifier := service.NewAuthenticator(auth.NewTelegramVerifier(cfg.TelegramBotToken), auth.NewDevVerifier(cfg.DevAuthToken))
 	profiles := service.NewProfile(postgres.NewProfileRepository(pool))
-	participation := service.NewParticipation(postgres.NewParticipationRepository(pool))
+	actions := postgres.NewParticipationRepository(pool)
+	participation := service.NewParticipation(actions)
 	catalogRepository := postgres.NewCatalogRepository(pool)
 	catalogReads := service.NewCatalog(catalogRepository)
 	feed := service.NewStudentFeed(catalogRepository)
@@ -48,6 +49,7 @@ func newHTTPServer(cfg config.Config, pool *pgxpool.Pool) *http.Server {
 	return &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewRouter(pool.Ping, catalogReads, feed, profiles, participation, verifier,
+			httpapi.WithCheckins(service.NewCheckins(actions, cfg.CheckinSecret)),
 			httpapi.WithAnalytics(catalogRepository, moscow, cfg.Directorate, telegram.NewBot(cfg.TelegramBotToken, "")),
 			httpapi.WithStats(wrapped), httpapi.WithNotifications(preferences)),
 		ReadHeaderTimeout: 5 * time.Second,

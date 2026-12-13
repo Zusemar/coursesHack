@@ -7,13 +7,11 @@ import (
 	"time"
 )
 
-// Wrapped counts only what the server knows: registrations, course enrollments and plans.
-// None of them confirms attendance, so the summary has no visits or hours.
-
 const (
 	StatsActionRegistration = "registration"
 	StatsActionEnrollment   = "enrollment"
 	StatsActionSave         = "save"
+	StatsActionVisit        = "visit"
 
 	StatsHeatmapWeeks = 15
 )
@@ -54,6 +52,7 @@ type Stats struct {
 	Registrations int
 	Courses       int
 	Saves         int
+	Visits        int
 	ActiveDays    int
 	TopTopic      *string
 	ByTopic       []StatsCount
@@ -154,6 +153,8 @@ func BuildStats(data StatsData, period string, now time.Time, location *time.Loc
 			result.Registrations++
 		case StatsActionEnrollment:
 			result.Courses++
+		case StatsActionVisit:
+			result.Visits++
 		case StatsActionSave:
 			result.Saves++
 		}

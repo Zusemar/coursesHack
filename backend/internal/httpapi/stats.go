@@ -41,6 +41,7 @@ type statsResponse struct {
 	Registrations int                  `json:"registrations"`
 	Courses       int                  `json:"courses"`
 	Saves         int                  `json:"saves"`
+	Visits        int                  `json:"visits"`
 	ActiveDays    int                  `json:"activeDays"`
 	TopTopic      *string              `json:"topTopic"`
 	ByTopic       []statsTopicResponse `json:"byTopic"`
@@ -103,7 +104,7 @@ func toStatsResponse(s service.Stats) statsResponse {
 	}
 	return statsResponse{
 		Period: s.Period, From: s.From.Format(time.DateOnly), To: s.To.Format(time.DateOnly),
-		Registrations: s.Registrations, Courses: s.Courses, Saves: s.Saves, ActiveDays: s.ActiveDays,
+		Registrations: s.Registrations, Courses: s.Courses, Saves: s.Saves, Visits: s.Visits, ActiveDays: s.ActiveDays,
 		TopTopic: s.TopTopic, ByTopic: topics, ByKind: kinds, Interests: s.Interests,
 		Heatmap:     statsHeatmapResponse{From: s.Heatmap.From.Format(time.DateOnly), Weeks: s.Heatmap.Weeks, Days: s.Heatmap.Days},
 		DemoContent: s.DemoContent,

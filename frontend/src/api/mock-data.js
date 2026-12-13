@@ -94,7 +94,7 @@ export const mockData = {
         room: '308',
         // Перенос из макета: после записи участник видит новую аудиторию.
         movedTo: '412',
-        checkinCode: '4821',
+        checkinCode: '004821',
       },
     },
     {
@@ -124,7 +124,7 @@ export const mockData = {
         endsAt: '2026-12-15T20:00:00+03:00',
         building: 'Корпус Б',
         room: '835',
-        checkinCode: '3318',
+        checkinCode: '003318',
       },
     },
     {
@@ -153,7 +153,7 @@ export const mockData = {
         endsAt: '2026-12-09T19:30:00+03:00',
         building: 'Корпус Б',
         room: '512',
-        checkinCode: '1190',
+        checkinCode: '001190',
       },
     },
     {
@@ -183,7 +183,7 @@ export const mockData = {
         endsAt: '2026-12-10T20:30:00+03:00',
         building: 'Корпус А',
         room: '217',
-        checkinCode: '5402',
+        checkinCode: '005402',
       },
     },
     {
@@ -212,7 +212,7 @@ export const mockData = {
         endsAt: '2026-12-11T20:00:00+03:00',
         building: 'Корпус Б',
         room: '410',
-        checkinCode: '8833',
+        checkinCode: '008833',
       },
     },
 
@@ -242,7 +242,7 @@ export const mockData = {
         endsAt: '2026-12-19T20:00:00+03:00',
         building: 'Корпус Б',
         room: '308',
-        checkinCode: '5150',
+        checkinCode: '005150',
       },
     },
     {
@@ -271,7 +271,7 @@ export const mockData = {
         endsAt: '2026-12-22T19:30:00+03:00',
         building: 'Корпус Б',
         room: '835',
-        checkinCode: '6262',
+        checkinCode: '006262',
       },
     },
     {
@@ -300,7 +300,7 @@ export const mockData = {
         endsAt: '2026-12-16T19:30:00+03:00',
         building: 'Корпус Б',
         room: '512',
-        checkinCode: '7373',
+        checkinCode: '007373',
       },
     },
     {
@@ -329,7 +329,7 @@ export const mockData = {
         endsAt: '2026-12-17T20:30:00+03:00',
         building: 'Корпус А',
         room: '217',
-        checkinCode: '8484',
+        checkinCode: '008484',
       },
     },
 
@@ -360,7 +360,7 @@ export const mockData = {
         endsAt: '2026-12-14T19:30:00+03:00',
         building: 'Корпус Б',
         room: '410',
-        checkinCode: '2147',
+        checkinCode: '002147',
       },
     },
     {
@@ -389,7 +389,7 @@ export const mockData = {
         endsAt: '2026-12-21T19:30:00+03:00',
         building: 'Корпус Б',
         room: '410',
-        checkinCode: '2148',
+        checkinCode: '002148',
       },
     },
     {
@@ -418,7 +418,7 @@ export const mockData = {
         endsAt: '2026-12-15T19:30:00+03:00',
         building: 'Корпус Б',
         room: '836',
-        checkinCode: '3561',
+        checkinCode: '003561',
       },
     },
     {
@@ -447,7 +447,7 @@ export const mockData = {
         endsAt: '2026-12-22T20:00:00+03:00',
         building: 'Корпус Б',
         room: '836',
-        checkinCode: '3562',
+        checkinCode: '003562',
       },
     },
     {
@@ -476,7 +476,7 @@ export const mockData = {
         endsAt: '2026-12-18T20:00:00+03:00',
         building: 'Корпус Г',
         room: '202',
-        checkinCode: '4093',
+        checkinCode: '004093',
       },
     },
     {
@@ -505,7 +505,7 @@ export const mockData = {
         endsAt: '2026-12-23T20:00:00+03:00',
         building: 'Корпус Г',
         room: '202',
-        checkinCode: '4094',
+        checkinCode: '004094',
       },
     },
     {
@@ -534,7 +534,7 @@ export const mockData = {
         endsAt: '2026-12-17T19:30:00+03:00',
         building: 'Корпус Б',
         room: '519',
-        checkinCode: '5736',
+        checkinCode: '005736',
       },
     },
     {
@@ -563,7 +563,7 @@ export const mockData = {
         endsAt: '2026-12-24T19:30:00+03:00',
         building: 'Корпус Б',
         room: '519',
-        checkinCode: '5737',
+        checkinCode: '005737',
       },
     },
     {
@@ -592,7 +592,7 @@ export const mockData = {
         endsAt: '2026-12-18T19:30:00+03:00',
         building: 'Корпус Г',
         room: '214',
-        checkinCode: '6829',
+        checkinCode: '006829',
       },
     },
     {
@@ -621,7 +621,7 @@ export const mockData = {
         endsAt: '2026-12-25T19:30:00+03:00',
         building: 'Корпус Г',
         room: '214',
-        checkinCode: '6830',
+        checkinCode: '006830',
       },
     },
     {
@@ -650,7 +650,7 @@ export const mockData = {
         endsAt: '2026-12-14T20:00:00+03:00',
         building: 'Корпус А',
         room: '305',
-        checkinCode: '7314',
+        checkinCode: '007314',
       },
     },
     {
@@ -679,7 +679,7 @@ export const mockData = {
         endsAt: '2026-12-23T19:30:00+03:00',
         building: 'Корпус А',
         room: '305',
-        checkinCode: '7315',
+        checkinCode: '007315',
       },
     },
     {
@@ -708,7 +708,7 @@ export const mockData = {
         endsAt: '2026-12-15T19:30:00+03:00',
         building: 'Корпус Б',
         room: '412',
-        checkinCode: '8256',
+        checkinCode: '008256',
       },
     },
     {
@@ -737,7 +737,7 @@ export const mockData = {
         endsAt: '2026-12-24T20:00:00+03:00',
         building: 'Корпус Б',
         room: '412',
-        checkinCode: '8257',
+        checkinCode: '008257',
       },
     },
 
@@ -766,7 +766,7 @@ export const mockData = {
         endsAt: '2026-12-15T18:00:00+03:00',
         building: 'Корпус А, атриум',
         room: null,
-        checkinCode: '9595',
+        checkinCode: '009595',
       },
     },
 
@@ -796,7 +796,7 @@ export const mockData = {
         endsAt: '2026-12-16T18:30:00+03:00',
         building: 'Корпус Б',
         room: '601',
-        checkinCode: '6161',
+        checkinCode: '006161',
       },
     },
     {
@@ -826,7 +826,7 @@ export const mockData = {
         endsAt: '2026-12-17T18:00:00+03:00',
         building: 'Корпус Г',
         room: '412',
-        checkinCode: '7272',
+        checkinCode: '007272',
       },
     },
     {
@@ -859,7 +859,7 @@ export const mockData = {
         endsAt: '2026-12-20T18:00:00+03:00',
         building: 'Коворкинг ITAM',
         room: null,
-        checkinCode: '6060',
+        checkinCode: '006060',
       },
     },
     {
@@ -1000,7 +1000,7 @@ export const mockData = {
         endsAt: '2026-12-13T16:30:00+03:00',
         building: 'Корпус Б',
         room: '412',
-        checkinCode: '2604',
+        checkinCode: '002604',
       },
     },
     {
@@ -1054,7 +1054,7 @@ export const mockData = {
         endsAt: '2026-12-11T20:30:00+03:00',
         building: 'Корпус А',
         room: '305',
-        checkinCode: '4417',
+        checkinCode: '004417',
       },
     },
     {
@@ -1080,7 +1080,7 @@ export const mockData = {
         endsAt: '2026-12-17T20:30:00+03:00',
         building: 'Корпус Б',
         room: '835',
-        checkinCode: '9021',
+        checkinCode: '009021',
       },
     },
     {
@@ -1108,7 +1108,7 @@ export const mockData = {
         endsAt: '2026-12-16T20:00:00+03:00',
         building: 'Коворкинг ITAM',
         room: null,
-        checkinCode: '7710',
+        checkinCode: '007710',
       },
     },
   ],

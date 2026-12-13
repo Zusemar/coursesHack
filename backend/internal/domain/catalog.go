@@ -9,6 +9,7 @@ type Session struct {
 	EndsAt       time.Time
 	Building     *string
 	Room         *string
+	CheckedInAt  *time.Time
 	PreviousRoom *string
 }
 
