@@ -198,8 +198,12 @@ export async function getHome() {
   const activities = data.activities.filter(item => item.session).map(item => viewActivity(item, state)).sort(byStart);
   const upcoming = activities.find(item => item.viewer.registration && !item.viewer.attendance && isUpcoming(item)) ?? null;
   const featured = activities.find(item => item.id === 'design-practice') ?? activities.find(item => item.kind === 'course') ?? null;
-  const newEvents = activities.filter(item => item.type === 'event' && !item.hiddenInCatalog && isUpcoming(item)).slice(0, 4);
+  // Главное на экране — ближайшее крупное событие ITAM (как в ITAM.Bot), иначе просто ближайшее событие.
+  const events = activities.filter(item => item.type === 'event' && !item.hiddenInCatalog && isUpcoming(item));
+  const highlight = events.find(item => item.featured) ?? events[0] ?? null;
+  const newEvents = events.filter(item => item !== highlight).slice(0, 4);
   return ok({
+    highlight,
     upcoming,
     featured,
     services: data.services,

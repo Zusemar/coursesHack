@@ -1029,3 +1029,30 @@ dialog.sheet { background: var(--card); box-shadow: none; }
 }
 .poster-media { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; }
 .pick-cover.photo .pick-kind { z-index: 2; }
+
+/* Главное событие на главной: метка «По заявке · осталось N», как в ITAM.Bot. */
+.hero-note {
+  position: relative; z-index: 1; align-self: flex-start; margin-top: 12px; padding: 5px 12px; border-radius: 999px;
+  background: #ffc7661f; color: #ffd28a; font-size: .8125rem; font-weight: 500;
+}
+
+/* Главное событие с постером, как в ITAM.Bot: постер целиком сверху, под ним дата, место и метка. */
+.feature { display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-cover, 24px); background: var(--card); color: inherit; text-decoration: none; }
+.feature:active { background: var(--hover); }
+.feature-cover { display: block; width: 100%; height: auto; aspect-ratio: 800 / 467; object-fit: cover; background: #18171a; }
+.feature-body { display: grid; justify-items: start; gap: 6px; padding: 14px 16px 16px; }
+.feature-body .pills { margin-bottom: 4px; }
+.feature-body .pill { background: var(--faint); }
+.feature-title { font-size: 1.3125rem; font-weight: 600; line-height: 1.2; letter-spacing: -.015em; }
+.feature-body small { color: var(--muted); font-size: .875rem; }
+.feature .hero-note { margin-top: 6px; }
+/* Страница события с постером: картинка целиком, без обрезки. */
+.poster.photo .poster-image { display: block; width: 100%; height: auto; }
+/* Компактнее: постер ниже, под ним одна строка названия и одна строка с датой и меткой. */
+.feature { border-radius: var(--r-group, 16px); }
+.feature-cover { aspect-ratio: 2.1; object-position: center top; }
+.feature-body { gap: 4px; padding: 10px 14px 12px; justify-items: stretch; }
+.feature-title { overflow: hidden; font-size: 1rem; white-space: nowrap; text-overflow: ellipsis; }
+.feature-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.feature-meta small { color: var(--muted); font-size: .8125rem; }
+.feature .hero-note { margin-top: 0; padding: 3px 10px; font-size: .75rem; }

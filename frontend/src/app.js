@@ -318,10 +318,34 @@ function openRecMenu(id) {
 async function renderHome(token) {
   const home = await api.getHome();
   if (token !== ui.token) return;
-  const { upcoming, featured } = home;
+  const { upcoming, featured, highlight } = home;
 
   let hero = '';
-  if (upcoming?.session) {
+  // Как в ITAM.Bot: наверху — ближайшее актуальное событие ITAM, крупные бывают раз-два в месяц.
+  // Своё ближайшее занятие тогда показываем строкой ниже.
+  let nextLesson = '';
+  if (highlight?.session) {
+    const s = highlight.session;
+    const [kind, by] = (highlight.eyebrow ?? '').split(' / ');
+    const seats = highlight.byApplication ? `По заявке${highlight.seatsLeft ? ` · осталось ${highlight.seatsLeft}` : ''}` : '';
+    hero = highlight.cover ? `
+      <a class="feature" href="#/activity/${esc(highlight.id)}">
+        <img class="feature-cover" src="${esc(highlight.cover)}" alt="">
+        <span class="feature-body">
+          <strong class="feature-title">${esc(highlight.title)}</strong>
+          <span class="feature-meta"><small>${esc(`${capitalize(dayLabel(s.startsAt))}, ${time(s.startsAt)}, ${place(s, { short: true })}`)}</small>${seats ? `<span class="hero-note">${esc(seats)}</span>` : ''}</span>
+        </span>
+      </a>` : `
+      <a class="hero ${esc(highlight.color)}" href="#/activity/${esc(highlight.id)}">
+        ${pills([capitalize(dayLabel(s.startsAt)), time(s.startsAt), place(s, { short: true })])}
+        <span class="hero-kicker">${esc(join([kind, by]))}</span>
+        <span class="hero-title">${esc(highlight.title)}</span>
+        ${seats ? `<span class="hero-note">${esc(seats)}</span>` : ''}
+      </a>`;
+    if (upcoming?.session) {
+      nextLesson = `<h2>Ближайшее занятие</h2><div class="rows">${row({ href: `#/activity/${upcoming.id}`, item: upcoming, title: upcoming.title })}</div>`;
+    }
+  } else if (upcoming?.session) {
     const s = upcoming.session;
     const where = s.previousRoom ? `Новая аудитория ${place(s, { short: true })}` : place(s, { short: true });
     hero = `
@@ -349,14 +373,15 @@ async function renderHome(token) {
     ${section('Курсы', { href: '#/catalog/course', count: home.courses.length })}
     <div class="courses" id="home-courses">${home.courses.map(courseCard).join('')}</div>` : '';
   const fresh = home.newEvents.length ? `
-    ${section('Скоро в ITAM', { href: '#/catalog' })}
+    ${section('Ещё события', { href: '#/catalog' })}
     <div class="rows">${home.newEvents.map(item => row({ href: `#/activity/${item.id}`, item, title: item.title })).join('')}</div>` : '';
 
   page(`
     ${mainBar()}
-    ${pageHead('', 'Для вас')}
+    ${pageHead('', highlight ? 'Скоро' : 'Для вас')}
     ${hero}
     <nav class="tiles" aria-label="Сервисы ITAM">${services}</nav>
+    ${nextLesson}
     ${home.homework.length ? `<h2>Задания</h2><div class="rows">${home.homework.map(homeworkRow).join('')}</div>` : ''}
     <div class="home-recommendations" id="home-recommendations">${recsBlock(home.recommendations)}</div>
     ${courses}
@@ -563,9 +588,10 @@ async function renderActivity(id, token) {
 
   page(`
     ${innerBar()}
-    <div class="poster ${esc(activity.color)}">
+    <div class="poster ${esc(activity.color)} ${activity.cover ? 'photo' : ''}">
+      ${activity.cover ? `<img class="poster-image" src="${esc(activity.cover)}" alt="">` : ''}
       ${pills([kind, s?.startsAt ? shortDate(s.startsAt) : '', activity.clubId ? '' : activity.series])}
-      ${clubLogo(activity.clubId, 'poster-logo')}
+      ${activity.cover ? '' : clubLogo(activity.clubId, 'poster-logo')}
       <h1 class="poster-title">${esc(activity.title)} ${demoMark(activity)}</h1>
     </div>
     <p class="lead">${esc(activity.description)}</p>
