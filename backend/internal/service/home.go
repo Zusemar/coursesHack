@@ -46,8 +46,8 @@ func buildHome(records []ActivityDetail, now time.Time) Home {
 	home := Home{
 		Upcoming: nextRegisteredActivity(records, now),
 		Services: []domain.ITAMService{
-			{ID: "mentors", Title: "Менторы", Icon: "chat"},
-			{ID: "clubs", Title: "Клубы", Icon: "peaks"},
+			{ID: "mentors", Title: "Менторы", Icon: "cap"},
+			{ID: "clubs", Title: "Клубы", Icon: "users"},
 		},
 		NewEvents: []Activity{}, Recommendations: []Recommendation{}, Homework: []struct{}{},
 		Campus: "МИСИС",

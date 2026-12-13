@@ -74,8 +74,8 @@ function back() {
 
 // Шапка как в ITAM.Bot: логотип и кнопка «Чекин», которая открывает отметку на ближайшем занятии.
 const checkinButton = api.isMock ? `<button class="checkin-btn" type="button" data-action="checkin">${icons.qr(20)}<span>Чекин</span></button>` : '';
-const mainBar = () => `<header class="bar"><a class="logo" href="${mainRoute}" data-tab aria-label="${guest ? 'ITAM, в каталог' : 'ITAM, на главную'}"><img src="https://itatmisis.ru/images/itam.svg" alt="" width="70" height="22"></a>${checkinButton}${api.isMock ? '<span class="demo-tag">Демо</span>' : ''}</header>`;
-const innerBar = (label = 'ITAM') => `<header class="bar"><button class="bar-back" type="button" data-action="back">${icons.arrowLeft(22)}<span>${esc(label)}</span></button>${checkinButton}${api.isMock ? '<span class="demo-tag">Демо</span>' : ''}</header>`;
+const mainBar = () => `<header class="bar"><a class="logo" href="${mainRoute}" data-tab aria-label="${guest ? 'ITAM, в каталог' : 'ITAM, на главную'}"><img src="https://itatmisis.ru/images/itam.svg" alt="" width="70" height="22"></a>${checkinButton}</header>`;
+const innerBar = (label = 'ITAM') => `<header class="bar"><button class="bar-back" type="button" data-action="back">${icons.arrowLeft(22)}<span>${esc(label)}</span></button>${checkinButton}</header>`;
 // Первый аргумент — раздел; капс-надзаголовком он больше не выводится, заголовок и так говорит, где ты.
 const pageHead = (_section, title, subtitle = '') => `
   <div class="page-head"><h1 class="title">${esc(title)}</h1>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>`;
@@ -125,6 +125,8 @@ const clubLogo = (id, className = 'club-logo') => (CLUB_LOGO[id] ? `<img class="
 const monogram = item => `<span class="monogram">${esc((item.topic || item.title || '').trim().slice(0, 1))}</span>`;
 // У курсов ITAM Education — их настоящие обложки с edu.itatmisis.ru.
 const courseCover = (item, className = 'cover-img') => (item.cover ? `<img class="${className}" src="${esc(item.cover)}" alt="" loading="lazy">` : '');
+// Обложки квадратные, а карточки широкие: показываем картинку целиком, по бокам — её размытая копия.
+const fitCover = src => `<span class="cover-fit"><img class="cover-bg" src="${esc(src)}" alt="" loading="lazy" aria-hidden="true"><img class="cover-main" src="${esc(src)}" alt="" loading="lazy"></span>`;
 const cover = item => courseCover(item) || clubLogo(item.id) || monogram(item);
 const pills = list => `<span class="pills">${list.filter(Boolean).map(text => `<span class="pill">${esc(text)}</span>`).join('')}</span>`;
 
@@ -207,7 +209,7 @@ function section(title, { more, href, count } = {}) {
 function courseCard(item) {
   return `
     <a class="course" href="#/course/${esc(item.id)}">
-      <span class="course-art ${esc(item.color)} ${item.cover ? 'photo' : ''}">${courseCover(item) || `<span class="cover-word">${esc(item.topic)}</span>`}</span>
+      <span class="course-art ${esc(item.color)} ${item.cover ? 'photo' : ''}">${item.cover ? fitCover(item.cover) : `<span class="cover-word">${esc(item.topic)}</span>`}</span>
       <span class="course-body"><strong>${esc(item.title)}</strong><small>${join([item.level, item.topic])}</small>${courseStatus(item)}${demoMark(item)}</span>
     </a>`;
 }
@@ -224,7 +226,7 @@ function recCard(rec) {
   // Обложка как пост ITAM: тёмная со свечением; у урока курса — настоящая обложка, если она пришла.
   const photo = item.cover || item.course?.cover;
   const art = photo
-    ? `<img class="pick-photo" src="${esc(photo)}" alt="" loading="lazy">`
+    ? fitCover(photo)
     : clubLogo(item.id, 'pick-logo');
   return `
     <article class="pick">
@@ -554,7 +556,7 @@ async function renderActivity(id, token) {
   if (activity.startsOn) facts.push(`<li>${icons.clock(22)}<span><small>Старт</small>${calendarDate(activity.startsOn)}</span></li>`);
   else if (activity.startLabel) facts.push(`<li>${icons.clock(22)}<span><small>Старт</small>${esc(activity.startLabel)}</span></li>`);
   if (api.isMock && !activity.external && activity.access) {
-    facts.push(`<li>${icons.home(22)}<span><small>Кому доступно · демо</small>${esc(activity.access.label)}${activity.audience ? `<em class="plain">${esc(activity.audience)}</em>` : ''}</span></li>`);
+    facts.push(`<li>${icons.home(22)}<span><small>Кому доступно</small>${esc(activity.access.label)}${activity.audience ? `<em class="plain">${esc(activity.audience)}</em>` : ''}</span></li>`);
   } else if (!activity.teamSize && activity.audience) facts.push(`<li>${icons.user(22)}<span><small>Для кого</small>${esc(activity.audience)}</span></li>`);
   const sourceOnly = activity.external && activity.sourceName === activity.organizer;
   if (!activity.courseId) facts.push(`<li>${activity.origin.scope === 'external' ? icons.arrowUpRight(22) : icons.home(22)}<span><small>${sourceOnly ? 'Источник' : 'Организатор'}</small>${esc(activity.origin.name)}<em class="plain">${activity.origin.scope === 'external' ? 'Вне МИСИС · условия по ссылке' : 'В МИСИС'}</em></span></li>`);
@@ -788,7 +790,7 @@ function openCodeSheet(activityId) {
       <p class="muted">Камера для QR работает в мобильном Telegram. Здесь можно ввести код, который показывает организатор.</p>
       <input id="code" class="code-input" inputmode="numeric" maxlength="4" autocomplete="one-time-code" placeholder="••••" aria-label="Код занятия">
       <p class="error" id="code-error" role="alert" hidden></p>
-      ${demoCode ? `<p class="demo-hint">Демо: код <b>${esc(demoCode)}</b> <button class="link" type="button" data-fill="${esc(demoCode)}">Подставить</button></p>` : ''}
+      ${demoCode ? `<p class="demo-hint">Код занятия: <b>${esc(demoCode)}</b> <button class="link" type="button" data-fill="${esc(demoCode)}">Подставить</button></p>` : ''}
       <button class="btn orange" type="submit">Отметиться ${icons.arrowRight(20)}</button>
     </form>`);
   const input = dialog.querySelector('#code');
@@ -943,7 +945,7 @@ async function renderProfile(token) {
       </span>
     </a>` : ''}
     ${stats && api.isMock ? `<a class="summary" href="#/stats">
-      <span class="summary-head"><strong>Моя активность</strong>${stats.isDemo ? '<span class="demo-tag">демо</span>' : ''}${icons.arrowRight(18)}</span>
+      <span class="summary-head"><strong>Моя активность</strong>${icons.arrowRight(18)}</span>
       <span class="summary-nums">
         <span><b>${stats.visits}</b><small>${plural(stats.visits, 'посещение', 'посещения', 'посещений')}</small></span>
         <span><b>${stats.hours}</b><small>${plural(stats.hours, 'час', 'часа', 'часов')}</small></span>
@@ -957,7 +959,7 @@ async function renderProfile(token) {
     <h2>Учёба и развитие</h2>
     <div class="rows">
       ${api.isMock && user.fromMisis ? linkRow({ href: '#/credits', icon: 'trophy', title: 'Перезачёт предметов', meta: creditNote }) : ''}
-      ${linkRow({ href: '#/mentors', icon: 'chat', title: 'Менторство', meta: activeRequest ? `${activeRequest.mentorName ? `Запрос: ${activeRequest.mentorName}` : 'Подбор ментора'} — у координатора` : api.isMock ? 'Выпускники ITAM помогут с проектом и карьерой' : 'Направления и профили менторов · демо' })}
+      ${linkRow({ href: '#/mentors', icon: 'chat', title: 'Менторство', meta: activeRequest ? `${activeRequest.mentorName ? `Запрос: ${activeRequest.mentorName}` : 'Подбор ментора'} — у координатора` : api.isMock ? 'Выпускники ITAM помогут с проектом и карьерой' : 'Направления и профили менторов' })}
     </div>
 
     <div class="section-head"><h2>Интересы</h2><button class="more" type="button" data-action="interests">Изменить ${icons.arrowRight(16)}</button></div>
@@ -967,7 +969,7 @@ async function renderProfile(token) {
     ${notifications ? `<h2>Уведомления</h2>
     <div class="rows"><a class="row" role="button" tabindex="0" data-action="notifications"><span class="thumb icon">${icons.bell(22)}</span><span class="row-body"><strong>Сообщения от бота</strong><small>${notifications.enabled ? 'Включены: занятия, переносы, дедлайны, новое по интересам' : 'Выключены'}</small></span>${icons.arrowRight(18)}</a></div>` : ''}
     ${api.isMock ? `<div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.sparkle(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
-    <button class="link center" type="button" data-action="reset">Сбросить демо-данные</button>` : ''}`);
+    <button class="link center" type="button" data-action="reset">Сбросить данные</button>` : ''}`);
   if (access?.export) bindReport(root.querySelector('#export-analytics'));
 }
 
@@ -992,7 +994,7 @@ async function renderServerStats(token) {
   const total = stats.registrations + stats.courses + stats.saves;
   page(`
     ${innerBar('Профиль')}
-    <div class="section-head"><h1 class="title tight">Моя активность</h1>${stats.demoContent ? '<span class="demo-tag">есть демо-карточки</span>' : ''}</div>
+    <div class="section-head"><h1 class="title tight">Моя активность</h1></div>
     ${periodChips(period)}
     <div class="stats">
       <div class="stat"><b>${stats.registrations}</b><small>${plural(stats.registrations, 'запись', 'записи', 'записей')} на события</small></div>
@@ -1026,7 +1028,7 @@ async function renderStats(token) {
 
   page(`
     ${innerBar('Профиль')}
-    <div class="section-head"><h1 class="title tight">Моя статистика</h1>${stats.isDemo ? '<span class="demo-tag">демо-данные</span>' : ''}</div>
+    <div class="section-head"><h1 class="title tight">Моя статистика</h1></div>
     <div class="chips" role="group" aria-label="Период">
       ${periods.map(([id, label]) => `<button class="chip ${period === id ? 'on' : ''}" type="button" data-action="stats-period" data-period="${id}" aria-pressed="${period === id}">${label}</button>`).join('')}
     </div>
@@ -1050,7 +1052,7 @@ async function openNotifications() {
   const body = dialog.querySelector('.sheet-body');
   const draw = () => {
     const note = api.isMock
-      ? 'В демо настройка только запоминается, сообщения отправляет сервер.'
+      ? 'Настройка сохранится. Сообщения от бота пока не приходят.'
       : settings.available ? '' : 'Сервер сейчас не отправляет сообщения: бот не подключён. Настройка сохранится.';
     body.innerHTML = `
       <div class="sheet-head"><strong>Уведомления</strong><button class="icon" type="button" data-close aria-label="Закрыть">${icons.close(20)}</button></div>
@@ -1190,7 +1192,7 @@ async function renderCourse(id, token) {
   page(`
     ${innerBar()}
     <div class="poster ${esc(course.color)} ${course.cover ? 'photo' : ''}">
-      ${courseCover(course, 'poster-cover')}
+      ${course.cover ? `<span class="poster-media">${fitCover(course.cover)}</span>` : ''}
       ${pills(['Курс', course.semester, `${course.progress.total} уроков`])}
       <h1 class="poster-title">${esc(course.title)} ${demoMark(course)}</h1>
     </div>
@@ -1204,7 +1206,7 @@ async function renderCourse(id, token) {
       <ul class="facts">
         <li>${icons.user(22)}<span><small>Уровень</small>${esc(course.level)}</span></li>
         <li>${icons.pin(22)}<span><small>Формат</small>${esc(course.format)}</span></li>
-        ${api.isMock ? `<li>${icons.home(22)}<span><small>Кому доступно · демо</small>Студентам всех институтов МИСИС</span></li>` : ''}
+        ${api.isMock ? `<li>${icons.home(22)}<span><small>Кому доступно</small>Студентам всех институтов МИСИС</span></li>` : ''}
       </ul>`}
     ${action ? `<div class="actions">${action}</div>` : ''}
     ${course.homeworks.length ? `<h2>Задания</h2><div class="rows">${course.homeworks.map(hw => homeworkRow(hw, { withCourse: false })).join('')}</div>` : ''}
@@ -1408,7 +1410,7 @@ async function renderMentors(token) {
   page(`
     ${innerBar()}
     ${pageHead('ITAM.Alumni', 'Менторство', program.about)}
-    ${program.isDemo ? '<p class="muted">Демонстрационные профили. Запись пока недоступна.</p>' : ''}
+    ${program.isDemo ? '<p class="muted">Запись к менторам пока недоступна.</p>' : ''}
     ${active ? `<div class="note accent"><strong>Ваш запрос${active.mentorName ? `: ${esc(active.mentorName)}` : ' на подбор ментора'}</strong><p>${esc(active.statusLabel)} · ${esc(active.goal)}</p></div>` : ''}
     ${api.isMock ? `<a class="promo" href="#/mentor-request">
       <span class="promo-icon">${icons.sparkle(24)}</span>
@@ -1631,7 +1633,6 @@ async function renderWelcome(token, { user: currentUser, destination } = {}) {
         <img class="welcome-logo" src="https://itatmisis.ru/images/itam.svg" alt="ITAM" width="64" height="20">
         <button class="welcome-back" type="button" data-back>${icons.chevronLeft(18)}Назад</button>
         <span class="welcome-progress" aria-hidden="true"><i></i><i></i></span>
-        ${api.isMock ? '<span class="demo-tag">Демо</span>' : ''}
       </header>
 
       <section class="welcome-step" data-step-1>
@@ -1643,7 +1644,7 @@ async function renderWelcome(token, { user: currentUser, destination } = {}) {
 
       <section class="welcome-step" data-step-2 hidden>
         <h1 class="welcome-q">Где ты учишься?</h1>
-        <p class="welcome-note">${api.isMock ? 'В демо от выбора института зависят подсказки о доступности.' : 'Эти данные можно изменить в профиле.'}</p>
+        <p class="welcome-note">${api.isMock ? 'От выбора института зависят подсказки о доступности.' : 'Эти данные можно изменить в профиле.'}</p>
         ${educationFields(user, institutes)}
       </section>
 
@@ -1938,7 +1939,7 @@ root.addEventListener('click', event => {
   else if (action === 'heat-cell') toast(control.dataset.title);
   else if (action === 'stats-period') { ui.statsPeriod = control.dataset.period; render(); }
   else if (action === 'reset') {
-    if (confirm('Удалить демо-записи и посещения из этого браузера?')) api.resetDemo().then(() => { ui.onboarded = null; toast('Демо-данные сброшены'); render(); });
+    if (confirm('Удалить записи и посещения из этого браузера?')) api.resetDemo().then(() => { ui.onboarded = null; toast('Данные сброшены'); render(); });
   }
 });
 

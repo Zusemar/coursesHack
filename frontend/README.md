@@ -203,7 +203,7 @@ type Club = {
   nextEvent?: Activity | null;
 };
 
-type Service = { id: string; title: string; icon: 'chat' | 'peaks' | 'book'; url?: string; route?: string };
+type Service = { id: string; title: string; icon: 'cap' | 'users' | 'book'; url?: string; route?: string };
 type Registration = { id: string; activityId: string; status: 'confirmed'; createdAt: string };
 type Attendance = {
   id: string; activityId: string; sessionId: string;

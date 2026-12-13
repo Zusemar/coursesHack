@@ -876,7 +876,7 @@ export const mockData = {
       description: 'Онлайн-чемпионат внешнего организатора. Регистрация и правила на его странице.',
       art: 'squares',
       color: 'mint',
-      organizer: 'Внешний организатор (демо)',
+      organizer: 'Внешний организатор',
       external: true,
       // Подтверждённой ссылки нет. Пока её нет, переход недоступен.
       externalUrl: null,
@@ -907,7 +907,7 @@ export const mockData = {
       description: 'Нужно довести модель до работающего сервиса с API. Организатор внешний.',
       art: 'rosette',
       color: 'beige',
-      organizer: 'Внешний организатор (демо)',
+      organizer: 'Внешний организатор',
       external: true,
       externalUrl: null,
       popularity: 0.75,
@@ -937,10 +937,10 @@ export const mockData = {
       series: 'СТАЖИРОВКА',
       number: 'Go',
       eyebrow: 'Стажировка / Компания-партнёр',
-      description: 'Демо-карточка. Три месяца в команде платформы: сервисы на Go, PostgreSQL и code review.',
+      description: 'Три месяца в команде платформы: сервисы на Go, PostgreSQL и code review.',
       art: 'squares',
       color: 'lavender',
-      organizer: 'Компания-партнёр (демо)',
+      organizer: 'Компания-партнёр',
       external: true,
       externalUrl: null,
       popularity: 0.8,
@@ -961,10 +961,10 @@ export const mockData = {
       series: 'СТАЖИРОВКА',
       number: 'UX',
       eyebrow: 'Стажировка / Компания-партнёр',
-      description: 'Демо-карточка. Исследования, прототипы в Figma и работа с продуктовой командой.',
+      description: 'Исследования, прототипы в Figma и работа с продуктовой командой.',
       art: 'arc',
       color: 'orange',
-      organizer: 'Компания-партнёр (демо)',
+      organizer: 'Компания-партнёр',
       external: true,
       externalUrl: null,
       popularity: 0.75,
@@ -1017,7 +1017,7 @@ export const mockData = {
       description: 'Митап внешнего организатора. Регистрация проходит на его странице, ITAM только рассказывает о событии.',
       art: 'squares',
       color: 'mint',
-      organizer: 'Внешний организатор (демо)',
+      organizer: 'Внешний организатор',
       external: true,
       externalUrl: null,
       popularity: 0.5,
@@ -1228,12 +1228,12 @@ export const mockData = {
   },
 
   services: [
-    { id: 'mentors', title: 'Менторы', icon: 'chat', route: '#/mentors' },
-    { id: 'clubs', title: 'Клубы', icon: 'peaks', route: '#/catalog/club' },
+    { id: 'mentors', title: 'Менторы', icon: 'cap', route: '#/mentors' },
+    { id: 'clubs', title: 'Клубы', icon: 'users', route: '#/catalog/club' },
     { id: 'knowledge', title: 'База знаний', icon: 'book', url: 'https://t.me/itatmisis_bot' },
   ],
 
-  // История участника за осенний семестр (демо). attended: false — записался, но не отметился.
+  // История участника за осенний семестр. attended: false — записался, но не отметился.
   // Нужна для аналитики в профиле и для рекомендаций «потому что вы были на …».
   history: [
     { id: 'h1', title: 'Дизайн: вводная встреча', kind: 'meetup', topic: 'Дизайн', tags: ['дизайн', 'figma'], startsAt: '2026-09-10T18:30:00+03:00', endsAt: '2026-09-10T20:00:00+03:00', attended: true },

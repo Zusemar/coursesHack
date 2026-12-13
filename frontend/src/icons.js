@@ -13,6 +13,7 @@ export const icons = {
   arrowUpRight: s => svg('<path d="M7 17 17 7M8 7h9v9"/>', s),
   qr: s => svg('<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM18 14h2M14 18.5v1.5M17.5 18h2.5v2"/>', s),
   chat: s => svg('<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4.5 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>', s),
+  cap: s => svg('<path d="M2.5 9.5 12 5l9.5 4.5L12 14z"/><path d="M6.5 11.6V16c1.6 1.6 3.4 2.4 5.5 2.4s3.9-.8 5.5-2.4v-4.4M21.5 9.5V15"/>', s),
   peaks: s => svg('<path d="M3 19 9.5 8l6.5 11zM12.5 13.5 15.5 9 21 19h-5"/>', s),
   book: s => svg('<path d="M12 7c-1.8-1.4-4.6-2-8-2v13c3.4 0 6.2.6 8 2 1.8-1.4 4.6-2 8-2V5c-3.4 0-6.2.6-8 2zM12 7v13"/>', s),
   plus: s => svg('<path d="M12 5v14M5 12h14"/>', s),

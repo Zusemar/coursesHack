@@ -112,7 +112,7 @@ type Wins = {
   latest: { event: string; track: string; team: string; place: number }[];
 };
 type Service = {
-  id: Id; title: string; icon: 'chat' | 'peaks' | 'book';
+  id: Id; title: string; icon: 'cap' | 'users' | 'book';
   url: string | null; route: '#/catalog/club' | null;
 };
 type Institute = { id: string; short: string; title: string };
