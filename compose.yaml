@@ -60,6 +60,17 @@ services:
     stop_grace_period: 15s
     restart: unless-stopped
 
+  parser:
+    image: golang:1.26-alpine
+    profiles: ["tools"]
+    working_dir: /src
+    entrypoint: ["go", "run", "./cmd/parser"]
+    environment:
+      GOCACHE: /tmp/go-build
+      GOPATH: /tmp/go
+    volumes:
+      - ./event-parser:/src:ro
+
   # HTTPS entry point for a public demo: docker compose --profile web up -d
   web:
     image: caddy:2-alpine

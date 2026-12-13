@@ -83,6 +83,16 @@ func (r *ExternalImportRepository) SaveExternalEvent(ctx context.Context, e serv
 	return outcome, nil
 }
 
+// CountPublishedAt includes existing drafts that became public without changing their content.
+func (r *ExternalImportRepository) CountPublishedAt(ctx context.Context, source string, publishedAt time.Time) (int, error) {
+	var count int
+	err := r.pool.QueryRow(ctx, `
+		SELECT count(*) FROM external_imports x JOIN activities a ON a.id=x.activity_id
+		WHERE x.source=$1 AND a.published_at=$2
+	`, source, publishedAt).Scan(&count)
+	return count, err
+}
+
 // hasDuplicate finds another card with the same normalized title that starts on the same Moscow day,
 // for example the same hackathon published by two sources.
 func hasDuplicate(ctx context.Context, tx pgx.Tx, e service.ExternalEvent) (bool, error) {

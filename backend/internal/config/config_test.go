@@ -155,3 +155,17 @@ func TestCheckinSecret(t *testing.T) {
 		t.Fatal("missing dedicated key")
 	}
 }
+
+func TestNativeOperationsRejectRemotePostgres(t *testing.T) {
+	t.Setenv("ITAM_LOCAL_POSTGRES", "1")
+	t.Setenv("DATABASE_URL", "postgres://operator@127.0.0.1/itam?sslmode=disable")
+	if _, err := Load(); err != nil {
+		t.Fatalf("loopback: %v", err)
+	}
+	for _, hosts := range []string{"database.example", "127.0.0.1,database.example"} {
+		t.Setenv("DATABASE_URL", "postgres://operator@"+hosts+"/itam?sslmode=disable")
+		if _, err := Load(); err == nil {
+			t.Fatalf("accepted remote host in %s", hosts)
+		}
+	}
+}

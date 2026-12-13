@@ -32,7 +32,7 @@ func main() {
 	}
 }
 
-const usage = "usage: itam-api [checkin-create -session ID [-ttl 20m] [-output checkin.png]|analytics-export FROM TO|expire-internships|migrate|seed-catalog|notify-preview|notify-once|import-events -source NAME FILE]"
+const usage = "usage: itam-api [checkin-create -session ID [-ttl 20m] [-output checkin.png]|checkin-list [SESSION]|catalog-counts|analytics-export FROM TO|expire-internships|migrate|seed-catalog|notify-preview|notify-once|import-events -source NAME FILE]"
 
 func run(ctx context.Context, args []string) error {
 	command := ""
@@ -40,10 +40,10 @@ func run(ctx context.Context, args []string) error {
 		command = args[0]
 	}
 	switch {
-	case command == "checkin-create", command == "import-events", command == "analytics-export" && len(args) == 3:
+	case command == "checkin-create", command == "checkin-list" && len(args) <= 2, command == "import-events", command == "analytics-export" && len(args) == 3:
 	case len(args) > 1:
 		return errors.New(usage)
-	case command == "expire-internships", command == "", command == "migrate", command == "seed-catalog", command == "notify-preview", command == "notify-once":
+	case command == "expire-internships", command == "catalog-counts", command == "", command == "migrate", command == "seed-catalog", command == "notify-preview", command == "notify-once":
 	default:
 		return errors.New(usage)
 	}
@@ -55,6 +55,8 @@ func run(ctx context.Context, args []string) error {
 	switch command {
 	case "checkin-create":
 		return runCheckin(ctx, cfg, args[1:])
+	case "checkin-list", "catalog-counts":
+		return runCatalogOperation(ctx, cfg, command, args[1:])
 	case "analytics-export":
 		window, err := service.ParseReportWindow(args[1], args[2], moscow)
 		if err != nil {
@@ -200,8 +202,10 @@ func runImport(ctx context.Context, cfg config.Config, args []string) error {
 		return fmt.Errorf("create PostgreSQL pool: %w", err)
 	}
 	defer pool.Close()
-	results, err := service.NewExternalImporter(postgres.NewExternalImportRepository(pool)).Import(ctx, events, service.ImportOptions{
-		ReopenID: *reopen, Source: *source, DefaultKind: *kind, Publish: *publish, Now: time.Now(),
+	now := time.Now()
+	repository := postgres.NewExternalImportRepository(pool)
+	results, err := service.NewExternalImporter(repository).Import(ctx, events, service.ImportOptions{
+		ReopenID: *reopen, Source: *source, DefaultKind: *kind, Publish: *publish, Now: now,
 	})
 	counts := map[service.ImportOutcome]int{}
 	for _, r := range results {
@@ -215,6 +219,13 @@ func runImport(ctx context.Context, cfg config.Config, args []string) error {
 	fmt.Printf("created %d, updated %d, unchanged %d, duplicates %d, rejected %d, withdrawn %d\n",
 		counts[service.ImportCreated], counts[service.ImportUpdated], counts[service.ImportUnchanged],
 		counts[service.ImportDuplicate], counts[service.ImportRejected], counts[service.ImportWithdrawn])
+	if *publish {
+		published, countErr := repository.CountPublishedAt(ctx, strings.Join(strings.Fields(*source), " "), now)
+		if countErr == nil {
+			fmt.Printf("published %d\n", published)
+		}
+		err = errors.Join(err, countErr)
+	}
 	if !*publish && counts[service.ImportCreated] > 0 {
 		fmt.Println("new cards are unpublished; rerun with -publish after review")
 	}

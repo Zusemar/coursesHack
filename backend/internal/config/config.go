@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -36,6 +37,17 @@ func Load() (Config, error) {
 	if err != nil {
 		// The driver's parse error may include the connection string.
 		return Config{}, errors.New("invalid PostgreSQL connection configuration")
+	}
+
+	if os.Getenv("ITAM_LOCAL_POSTGRES") == "1" {
+		if !localPostgresHost(database.ConnConfig.Host) {
+			return Config{}, errors.New("native operations require local PostgreSQL (loopback or Unix socket)")
+		}
+		for _, fallback := range database.ConnConfig.Fallbacks {
+			if !localPostgresHost(fallback.Host) {
+				return Config{}, errors.New("native operations cannot use a remote PostgreSQL fallback")
+			}
+		}
 	}
 
 	env := os.Getenv("APP_ENV")
@@ -110,4 +122,8 @@ func loadNotifications() (Notifications, error) {
 		result.AppURL = strings.TrimRight(raw, "/")
 	}
 	return result, nil
+}
+
+func localPostgresHost(host string) bool {
+	return host == "localhost" || strings.HasPrefix(host, "/") || net.ParseIP(host).IsLoopback()
 }

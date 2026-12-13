@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/Zusemar/coursesHack/backend/internal/domain"
@@ -136,5 +137,29 @@ func (r *ParticipationRepository) Visits(ctx context.Context, uid int64) ([]serv
 		var v service.Visit
 		err := row.Scan(&v.ID, &v.ActivityID, &v.SessionID, &v.CheckedInAt, &v.Title, &v.Art, &v.Color, &v.StartsAt, &v.IsDemo)
 		return v, err
+	})
+}
+
+type CheckinSession struct {
+	ID, Title string
+	StartsAt  time.Time
+}
+
+// ListCheckinSessions lists the published internal sessions an operator can issue a code for.
+func (r *ParticipationRepository) ListCheckinSessions(ctx context.Context, sessionID string) ([]CheckinSession, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT s.id, a.title, s.starts_at
+		FROM activity_sessions s JOIN activities a ON a.id=s.activity_id
+		WHERE NOT a.external AND a.published_at<=now() AND ($1='' OR s.id=$1)
+		ORDER BY s.starts_at, s.id
+	`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (CheckinSession, error) {
+		var session CheckinSession
+		err := row.Scan(&session.ID, &session.Title, &session.StartsAt)
+		session.Title = strings.Join(strings.Fields(session.Title), " ")
+		return session, err
 	})
 }
