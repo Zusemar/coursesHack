@@ -1017,10 +1017,15 @@ dialog.sheet { background: var(--card); box-shadow: none; }
 #home-courses .course-art { aspect-ratio: auto; height: 110px; }
 @media (max-width: 350px) { #home-courses { grid-auto-columns: 80%; } }
 
-/* Обложки курсов квадратные: картинка целиком поверх своей размытой копии, ничего не обрезается. */
+/* Обложки курсов квадратные, карточки широкие. Картинку «расширяем»: под ней та же картинка,
+   растянутая по ширине и размытая, а края самой картинки плавно растворяются в этом фоне. */
 .course-art.photo, .pick-cover.photo { position: relative; }
 .cover-fit { position: absolute; inset: 0; display: block; overflow: hidden; background: #0a090b; }
-.cover-fit .cover-bg { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover; filter: blur(16px) brightness(.55); }
-.cover-fit .cover-main { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cover-fit .cover-bg { position: absolute; inset: -20% -10%; width: 120%; height: 140%; object-fit: fill; filter: blur(22px) saturate(1.1) brightness(.9); }
+.cover-fit .cover-main {
+  position: absolute; top: 0; left: 50%; height: 100%; width: auto; max-width: none; aspect-ratio: 1; transform: translateX(-50%);
+  -webkit-mask-image: linear-gradient(90deg, #0000 0%, #000 24%, #000 76%, #0000 100%);
+  mask-image: linear-gradient(90deg, #0000 0%, #000 24%, #000 76%, #0000 100%);
+}
 .poster-media { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; }
 .pick-cover.photo .pick-kind { z-index: 2; }
