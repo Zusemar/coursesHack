@@ -15,8 +15,8 @@ var (
 	ErrInvalidUniversity = errors.New("invalid university")
 )
 
-// Как в расписании МИСИС (@misis_sch_bot): БИВТ-25-4-8, БПМ-26-6-4; у магистратуры бывает один номер — МПМ-26-1.
-var groupPattern = regexp.MustCompile(`^[А-ЯЁ]{2,6}-[0-9]{2}-[0-9]{1,3}(-[0-9]{1,3})?$`)
+// Как в расписании МИСИС (@misis_sch_bot): БИВТ-25-4-8, БПМ-23-РК-1 или МПМ-26-1.
+var groupPattern = regexp.MustCompile(`^[А-ЯЁ]{2,6}-[0-9]{2}(-[0-9]{1,3}|-[А-ЯЁ]{1,6})?-[0-9]{1,3}$`)
 
 type Institute struct {
 	ID    string

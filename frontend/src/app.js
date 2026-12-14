@@ -1685,9 +1685,6 @@ function applyStartParam() {
 // ---------- Стартовый экран для новых участников ----------
 // Два коротких шага: интересы для подборки, потом где учишься. Всё можно пропустить и поменять в профиле.
 
-const GROUP_RE = /^[А-ЯЁ]{2,6}-\d{2}-\d{1,3}(-\d{1,3})?$/;
-const normalizeGroup = value => value.trim().toLocaleUpperCase('ru').replace(/[\s–—_]+/g, '-').replace(/-+/g, '-');
-
 function educationFields({ fromMisis, university, institute, group = '' }, institutes) {
   return `
     <div class="study ${fromMisis ? '' : 'hidden'}" data-institute>
@@ -1724,21 +1721,21 @@ function bindEducation(form, institutes) {
   const groupInput = form.group;
   const hint = form.querySelector('[data-group-hint]');
   const checkGroup = () => {
-    const value = normalizeGroup(groupInput.value);
-    const bad = value !== '' && !GROUP_RE.test(value);
+    const value = api.normalizeGroup(groupInput.value);
+    const bad = value !== '' && !api.GROUP_PATTERN.test(value);
     groupInput.toggleAttribute('aria-invalid', bad);
     hint.classList.toggle('error', bad);
-    hint.textContent = bad ? 'Формат как в расписании: буквы, год и номер группы — БИВТ-25-4-8' : 'Как в расписании МИСИС. Можно указать позже.';
+    hint.textContent = bad ? 'Укажите группу как в расписании, например БИВТ-25-4-8 или БПМ-23-РК-1' : 'Как в расписании МИСИС. Можно указать позже.';
     return !bad;
   };
-  groupInput.addEventListener('blur', () => { groupInput.value = normalizeGroup(groupInput.value); checkGroup(); });
+  groupInput.addEventListener('blur', () => { groupInput.value = api.normalizeGroup(groupInput.value); checkGroup(); });
   groupInput.addEventListener('input', () => { if (groupInput.hasAttribute('aria-invalid')) checkGroup(); });
   form.checkGroup = () => form.notMisis.checked || checkGroup();
 }
 function educationValue(form) {
   const value = { fromMisis: !form.notMisis.checked, university: form.university.value };
   if (!value.fromMisis) return value;
-  return { ...value, institute: form.querySelector('input[name="institute"]:checked')?.value ?? '', group: normalizeGroup(form.group.value) };
+  return { ...value, institute: form.querySelector('input[name="institute"]:checked')?.value ?? '', group: api.normalizeGroup(form.group.value) };
 }
 
 async function renderWelcome(token, { user: currentUser, destination } = {}) {

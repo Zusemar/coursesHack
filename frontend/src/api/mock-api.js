@@ -151,9 +151,9 @@ export function getMe() {
   });
 }
 
-// Академическая группа как в расписании МИСИС (@misis_sch_bot): буквы направления, год поступления, номера — например, БИВТ-25-4-8.
-export const GROUP_PATTERN = /^[А-ЯЁ]{2,6}-\d{2}-\d{1,3}(-\d{1,3})?$/;
-const normalizeGroup = value => String(value ?? '').trim().toLocaleUpperCase('ru').replace(/[\s–—_]+/g, '-').replace(/-+/g, '-');
+// Академическая группа как в расписании МИСИС (@misis_sch_bot): БИВТ-25-4-8, БПМ-23-РК-1 или МПМ-26-1.
+export const GROUP_PATTERN = /^[А-ЯЁ]{2,6}-\d{2}(-\d{1,3}|-[А-ЯЁ]{1,6})?-\d{1,3}$/;
+export const normalizeGroup = value => String(value ?? '').trim().toLocaleUpperCase('ru').replace(/[\s–—_]+/g, '-').replace(/-+/g, '-');
 
 function applyEducation(state, { fromMisis, university, institute, group }) {
   state.fromMisis = Boolean(fromMisis);

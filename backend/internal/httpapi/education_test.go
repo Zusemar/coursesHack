@@ -153,7 +153,9 @@ func TestPostgresEducation(t *testing.T) {
 	if data := user("PUT", "me/education", `{"fromMisis":true,"institute":"","group":""}`, alice); data.Institute != nil || data.Group != "" {
 		t.Fatalf("clear academic fields: %+v", data)
 	}
-	user("PUT", "me/education", `{"fromMisis":true,"institute":"gi","group":"БИВТ-25-15"}`, alice)
+	if data := user("PUT", "me/education", `{"fromMisis":true,"institute":"gi","group":"бпм 23 рк 1"}`, alice); data.Group != "БПМ-23-РК-1" {
+		t.Fatalf("edit group with letters: %+v", data)
+	}
 	if data := user("PUT", "me/education", `{"fromMisis":false,"university":" МФТИ "}`, alice); data.FromMisis ||
 		data.University != "МФТИ" || data.Institute != nil || data.Group != "" || !data.Onboarded {
 		t.Fatalf("external education: %+v", data)

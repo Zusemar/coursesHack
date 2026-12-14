@@ -187,7 +187,7 @@ func writeProfileResult(w http.ResponseWriter, data any, err error) {
 	case errors.Is(err, domain.ErrUnknownInstitute):
 		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Выберите институт из справочника")
 	case errors.Is(err, domain.ErrInvalidGroup):
-		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Укажите группу в формате БИВТ-25-4-8")
+		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Укажите группу как в расписании, например БИВТ-25-4-8 или БПМ-23-РК-1")
 	case errors.Is(err, domain.ErrInvalidUniversity):
 		writeAPIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Укажите название вуза до 120 символов")
 	case errors.Is(err, service.ErrProfileUnavailable):
