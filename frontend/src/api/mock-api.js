@@ -1,9 +1,15 @@
 // Моковая реализация API. Все методы асинхронные и возвращают те же формы,
 // что ожидаются от бэкенда. Состояние участника хранится в localStorage.
 
-import { mockData as data } from './mock-data.js';
+import { mockData } from './mock-data.js';
 import { education as edu } from './mock-education.js';
 import { dayKey, lastEventDay, addDays, weekStart, todayKey, diffDays, shortDate } from '../format.js';
+
+// All demo readers share this overlay, including direct links and saved plans.
+const data = { ...mockData };
+export function replaceImportedActivities(items) {
+  data.activities = mockData.activities.concat(items);
+}
 
 const STORAGE_KEY = 'itam.courses.demo.v4';
 const LATENCY_MS = 150;

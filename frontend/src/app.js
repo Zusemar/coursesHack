@@ -140,7 +140,10 @@ function fitCover(src, label) {
 
 const pills = list => `<span class="pills">${list.filter(Boolean).map(text => `<span class="pill">${esc(text)}</span>`).join('')}</span>`;
 
-const demoMark = item => !api.isMock && item.isDemo ? '<span class="demo-tag">демо</span>' : '';
+const demoMark = item => {
+  const demo = api.withImports ? item.external && item.isDemo !== false : !api.isMock && item.isDemo;
+  return demo ? '<span class="demo-tag">демо</span>' : '';
+};
 
 function thumb(item) {
   const photo = courseCover(item.id) || item.cover;
@@ -553,7 +556,9 @@ async function updateCatalog() {
   }
   const scopeNote = ui.catalogScope === 'external' && !ui.catalogType
     ? '<p class="hint small">Регистрация на внешние события — у организатора. Стажировки можно сохранить в планы, но в расписание они не попадут.</p>' : '';
-  target.innerHTML = parts.length ? scopeNote + parts.join('') : '<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все».</p>';
+  const warning = data.feedUnavailable && ui.catalogScope !== 'misis'
+    ? '<p class="hint small">Не удалось обновить внешние события. Показаны доступные карточки.</p>' : '';
+  target.innerHTML = warning + (parts.length ? scopeNote + parts.join('') : '<p class="empty">Ничего не нашлось. Попробуй другое слово или категорию «Все».</p>');
 }
 
 // ---------- 03 Карточка занятия ----------
@@ -620,7 +625,7 @@ async function renderActivity(id, token) {
     }
   }
   const planned = activity.viewer.planned;
-  const canPlan = planned || !api.isMock || (s && ['hackathon', 'meetup'].includes(activity.kind) && !registration && !attendance && !deadlinePassed && !['closed', 'unknown'].includes(activity.access?.status));
+  const canPlan = planned || !api.isMock || (api.withImports && activity.external && activity.isDemo === false) || (s && ['hackathon', 'meetup'].includes(activity.kind) && !registration && !attendance && !deadlinePassed && !['closed', 'unknown'].includes(activity.access?.status));
   if (canPlan) {
     action += planned
       ? `<button class="btn lavender" type="button" data-action="unplan" data-id="${esc(activity.id)}">В планах · убрать ${icons.bookmark(20)}</button>`
