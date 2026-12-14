@@ -83,3 +83,7 @@ curl -fsS https://itam.example.ru/health     # {"status":"ok"}
 - Caddy не ставит `X-Frame-Options`: Telegram Web открывает Mini App во фрейме.
 - Публикуется только порт Caddy. API и PostgreSQL доступны лишь с `127.0.0.1` сервера.
 - Ошибки Bot API не содержат токена: отправщик не возвращает URL запроса.
+
+### Сеть Telegram
+
+API подключён к основной сети проекта и отдельной сети `telegram` с IPv6. На VPS нужен рабочий исходящий IPv6 для доступа к Telegram при недоступности IPv4. Остальные сервисы используют прежнюю сеть. Запуск обработчика виден по `analytics: polling started` в логах API.

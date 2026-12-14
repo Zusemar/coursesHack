@@ -36,6 +36,7 @@ services:
 
   api:
     <<: *app
+    networks: [default, telegram]
     environment:
       <<: *db-env
       APP_ENV: ${APP_ENV:-production}
@@ -91,6 +92,10 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+
+networks:
+  telegram:
+    enable_ipv6: true
 
 volumes:
   postgres-data:
