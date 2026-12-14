@@ -51,7 +51,7 @@ func newHTTPServer(cfg config.Config, pool *pgxpool.Pool) *http.Server {
 		Handler: httpapi.NewRouter(pool.Ping, catalogReads, feed, profiles, participation, verifier,
 			httpapi.WithHomework(catalogReads),
 			httpapi.WithCheckins(service.NewCheckins(actions, cfg.CheckinSecret)),
-			httpapi.WithAnalytics(catalogRepository, moscow, cfg.Directorate, telegram.NewBot(cfg.TelegramBotToken, "")),
+			httpapi.WithAnalytics(catalogRepository),
 			httpapi.WithStats(wrapped), httpapi.WithNotifications(preferences),
 			httpapi.WithCredits(service.NewCredits(postgres.NewCreditRepository(pool), moscow)),
 			httpapi.WithRequests(service.NewRequests(postgres.NewRequestRepository(pool), httpapi.Mentors()))),

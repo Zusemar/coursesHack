@@ -13,22 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type testReportSender struct {
-	id      int64
-	file    string
-	caption string
-	data    []byte
-	err     error
-}
-
-func (s *testReportSender) SendDocument(_ context.Context, id int64, file string, data []byte, caption string) error {
-	s.caption = caption
-	s.id, s.file, s.data = id, file, data
-	return s.err
-}
-
-const exportPath = "/api/directorate/analytics/export"
-
 func TestPostgresDirectorate(t *testing.T) {
 	cfg := postgresTestConfig(t, "HOME_TEST_DATABASE_URL", "directorate")
 	ctx := context.Background()
@@ -43,16 +27,19 @@ func TestPostgresDirectorate(t *testing.T) {
 	}
 	now := time.Now().In(zone)
 	day := now.Format(time.DateOnly)
-	path := exportPath + "?from=" + day + "&to=" + day
 	staff := signedIdentity(domain.Identity{ID: 3001, FirstName: "Алиса"}, now)
 	student := signedIdentity(domain.Identity{ID: 3002, FirstName: "Борис"}, now)
-	sender := &testReportSender{}
-	router := NewRouter(nil, nil, nil, nil, nil, testAuthenticator(testBotToken, ""), WithAnalytics(postgres.NewCatalogRepository(pool), zone, map[int64]bool{3001: true}, sender))
-	requireAPIError(t, profileRequest(router, "GET", path, "", ""), 401, "AUTH_REQUIRED")
-	requireAPIError(t, profileRequest(router, "GET", path, "", "", student), 403, "FORBIDDEN")
-	for _, bad := range []string{path + "&from=" + day, path + "&userID=3002", exportPath + "?from=2026-01-01&to=2027-01-02", exportPath + "?from=2026-02-29&to=2026-02-01"} {
-		requireAPIError(t, profileRequest(router, "GET", bad, "", "", staff), 400, "INVALID_ARGUMENT")
+	repo := postgres.NewCatalogRepository(pool)
+	router := NewRouter(nil, nil, nil, nil, nil, testAuthenticator(testBotToken, ""), WithAnalytics(repo))
+	for method, path := range map[string]string{"GET": "/api/directorate/analytics/export", "POST": "/api/directorate/analytics/send"} {
+		if resp := profileRequest(router, method, path+"?from="+day+"&to="+day, "", "", staff); resp.Code != 404 {
+			t.Fatalf("report endpoint %s still exposed: %d", path, resp.Code)
+		}
 	}
+	if resp := profileRequest(router, "GET", "/api/me/analytics-access", "", "", staff); resp.Code != 404 {
+		t.Fatal(resp.Code)
+	}
+	requireAPIError(t, profileRequest(router, "POST", "/api/me/analytics/activity/old/view", "", ""), 401, "AUTH_REQUIRED")
 	if _, err := pool.Exec(ctx, statsFixture+`
  UPDATE activities SET title=' =1+1;Test',capacity=3 WHERE id='go-hack';
  UPDATE activities SET kind='internship',external=true,external_url='https://example.com',source_name='Example' WHERE id='old';
@@ -74,21 +61,17 @@ func TestPostgresDirectorate(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM analytics_events WHERE action IN ('view','outbound')").Scan(&count); err != nil || count != 2 {
 		t.Fatalf("signals %d %v", count, err)
 	}
-	res := profileRequest(router, "GET", path, "", "", staff)
-	body := res.Body.String()
-	sendPath := strings.Replace(path, "/export?", "/send?", 1)
-	requireAPIError(t, profileRequest(router, "POST", sendPath, "", ""), 401, "AUTH_REQUIRED")
-	requireAPIError(t, profileRequest(router, "POST", sendPath, "", "", student), 403, "FORBIDDEN")
-	requireAPIError(t, profileRequest(router, "POST", sendPath+"&chat_id=3002", "", "", staff), 400, "INVALID_ARGUMENT")
-	if sender.id != 0 {
-		t.Fatal("unauthorized delivery")
+	window, err := service.ParseReportWindow(day, day, zone)
+	if err != nil {
+		t.Fatal(err)
 	}
-	sent := profileRequest(router, "POST", sendPath, "", "", staff)
-	if !strings.Contains(sender.caption, "Активировались · 1 (100.0%)") || !strings.Contains(sender.caption, "Перешли к организатору · 1") || strings.Contains(sender.caption, "Алиса") {
-		t.Fatal(sender.caption)
+	data, caption, err := window.Export(ctx, repo)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if sent.Code != 200 || sender.id != 3001 || string(sender.data) != body || sender.file != "itam-"+day+"-"+day+".csv" {
-		t.Fatal("invalid report delivery", sent.Code)
+	body := string(data)
+	if !strings.Contains(caption, "Активировались · 1 (100.0%)") || !strings.Contains(caption, "Перешли к организатору · 1") || strings.Contains(caption, "Алиса") {
+		t.Fatal(caption)
 	}
 	for _, id := range []string{"old", "old", "go-hack"} {
 		if r := profileRequest(router, "POST", "/api/me/analytics/activity/"+id+"/save", "", "", student); r.Code != 204 {
@@ -98,10 +81,8 @@ func TestPostgresDirectorate(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM analytics_events WHERE action='save' AND item_id='old' AND user_id=3002").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("external saves %d %v", count, err)
 	}
-	sender.err = service.ErrRecipientUnavailable
-	requireAPIError(t, profileRequest(router, "POST", sendPath, "", "", staff), 409, "CHAT_UNAVAILABLE")
-	if res.Code != 200 || !strings.HasPrefix(body, "\ufeff") || strings.Contains(body, "Алиса") || strings.Contains(body, "3002") || strings.Contains(body, "figma") {
-		t.Fatalf("unexpected report %d %s", res.Code, body)
+	if !strings.HasPrefix(body, "\ufeff") || strings.Contains(body, "Алиса") || strings.Contains(body, "3002") || strings.Contains(body, "figma") {
+		t.Fatalf("unexpected report %s", body)
 	}
 	reader := csv.NewReader(strings.NewReader(strings.TrimPrefix(body, "\ufeff")))
 	reader.Comma = ';'
@@ -131,7 +112,6 @@ func TestPostgresDirectorate(t *testing.T) {
  UNION ALL SELECT 3001,'app','launch','open',now()-interval '10 days'`); err != nil {
 		t.Fatal(err)
 	}
-	repo := postgres.NewCatalogRepository(pool)
 	w, _ := service.ParseReportWindow(now.AddDate(0, 0, -12).Format(time.DateOnly), day, zone)
 	report, err := repo.Report(ctx, w.From, w.Until)
 	if err != nil {

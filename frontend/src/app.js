@@ -1,7 +1,6 @@
 import { observeReach } from './reach.js';
 import { clubLogoUrl, courseCover, warmCatalogArt } from './catalog-art.js';
 import { checkinOptions, parseCheckinQR } from './checkin.js';
-import { reportForm, bindReport } from './report.js';
 import * as api from './api/index.js';
 import {
   esc, time, longDate, shortDate, calendarDate, internshipTerm, timeRange, dayLabel, weekdayShort, weekdayLong, month,
@@ -1028,13 +1027,12 @@ function bars(list, { labelKey, valueKey = 'count' }) {
 
 // Профиль: короткий список разделов, детали — на отдельных экранах.
 async function renderProfile(token) {
-  const [user, courses, stats, credits, requests, notifications, access] = await Promise.all([
+  const [user, courses, stats, credits, requests, notifications] = await Promise.all([
     api.getMe(), api.listMyCourses(),
     api.getStats({ period: 'semester' }).catch(() => null),
     guest ? [] : api.listCreditApplications().catch(() => []),
     guest ? [] : api.listMentorRequests().catch(() => []),
     api.getNotificationSettings().catch(() => null),
-    inTelegram && (!api.isMock || api.withImports) ? api.analyticsAccess().catch(() => null) : null,
   ]);
   if (token !== ui.token) return;
   const creditNote = credits.some(item => item.status === 'changes')
@@ -1048,7 +1046,6 @@ async function renderProfile(token) {
       <span><strong>${esc(`${user.firstName} ${user.lastName}`.trim())}</strong><small>${esc(user.role)}</small></span>
     </div>
 
-    ${access?.export ? reportForm() : ''}
     ${stats && !api.isMock ? `<a class="summary" href="#/stats">
       <span class="summary-head"><strong>Семестр · ${countLabel(stats.visits, 'посещение', 'посещения', 'посещений')}${stats.demoContent ? " · есть демо" : ""}</strong>${icons.arrowRight(18)}</span>
       <span class="summary-nums">
@@ -1083,7 +1080,6 @@ async function renderProfile(token) {
     <div class="rows"><a class="row" role="button" tabindex="0" data-action="notifications"><span class="thumb icon">${icons.bell(22)}</span><span class="row-body"><strong>Сообщения от бота</strong><small>${notifications.enabled ? 'Включены: занятия, переносы, дедлайны, новое по интересам' : 'Выключены'}</small></span>${icons.arrowRight(18)}</a></div>` : ''}
     <div class="rows"><a class="row" role="button" tabindex="0" data-action="feedback" data-type="idea"><span class="thumb icon">${icons.sparkle(22)}</span><span class="row-body"><strong>Обратная связь</strong><small>Идея, ошибка или спорное посещение</small></span>${icons.arrowRight(18)}</a></div>
     ${api.isMock ? '<button class="link center" type="button" data-action="reset">Сбросить данные</button>' : ''}`);
-  if (access?.export) bindReport(root.querySelector('#export-analytics'));
 }
 
 function attendanceRow(item) {

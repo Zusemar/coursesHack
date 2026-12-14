@@ -1002,16 +1002,6 @@ dialog.sheet { background: var(--card); box-shadow: none; }
 .home-recommendations { display: grid; min-width: 0; gap: 12px; }
 .cold .more { grid-column: 2; justify-self: start; }
 
-.report { display: grid; gap: 12px; padding: 16px; background: var(--card); border-radius: 20px; }
-.report [hidden], .report [role=status]:empty { display: none; }
-.report-periods { display: flex; flex-wrap: wrap; gap: 6px; }
-.report .chip { padding-inline: 10px; }
-.report .chip:not(.on), .report .field input { background: var(--screen); }
-.report-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
-.report .field input { min-width: 0; width: 100%; padding: 8px; }
-.report small, .report [role=status] { font-size: .8125rem; color: var(--muted); line-height: 1.4; }
-.report .link.center { margin: 0; }
-
 /* Главная: курсы того же размера, что «Подобрали для вас». Каталог не трогаем. */
 #home-courses {
   grid-auto-columns: 72%; gap: 10px;

@@ -100,25 +100,12 @@ export async function removeFromPlans(id) {
   return { activityId: id, planned: false };
 }
 
-export const analyticsAccess = () => request('/api/me/analytics-access');
-
 export async function recordSignal(entity, id, action) {
   const initData = globalThis.Telegram?.WebApp?.initData;
   if (!initData) return;
   await fetch(`/api/me/analytics/${entity}/${encodeURIComponent(id)}/${action}`, {
     method: 'POST', headers: { Authorization: `tma ${initData}` }, keepalive: true,
   });
-}
-
-export async function analyticsCSV(from, to) {
-  const initData = globalThis.Telegram?.WebApp?.initData;
-  const response = await fetch(`/api/directorate/analytics/export?${new URLSearchParams({ from, to })}`, {
-    headers: { Authorization: `tma ${initData}`, Accept: 'text/csv' }, cache: 'no-store',
-  });
-  if (!response.ok || !response.headers.get('content-type')?.startsWith('text/csv')) {
-    throw new Error(response.status === 403 ? 'Нет доступа к отчёту' : 'Не удалось получить CSV. Проверьте период.');
-  }
-  return response.blob();
 }
 
 export const getMentorProgram = () => request('/api/mentors/program');
@@ -129,9 +116,6 @@ export const sendMentorRequest = ({ mentorId = null, goal, details }) =>
   request('/api/mentor-requests', { method: 'POST', body: { mentorId, goal, details } });
 export const listMentorRequests = () => request('/api/me/mentor-requests');
 export const sendFeedback = ({ type, text, subject = null }) => request('/api/feedback', { method: 'POST', body: { type, subject, text } });
-
-export const sendAnalytics = (from, to) =>
-  request(`/api/directorate/analytics/send?${new URLSearchParams({ from, to })}`, { method: 'POST' });
 
 export const listCheckinOptions = () => request('/api/me/checkin-options');
 export const checkIn = ({ sessionId, code }) => request('/api/checkins', { method: 'POST', body: { sessionId, code } });

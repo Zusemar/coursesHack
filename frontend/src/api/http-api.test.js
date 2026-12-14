@@ -164,27 +164,19 @@ test('уведомления читают и меняют настройку ч�
   ]);
 });
 
-test('события и CSV используют Telegram-авторизацию без идентификатора студента в URL', async t => {
-  const { analyticsAccess, analyticsCSV, recordSignal } = await import('./http-api.js');
+test('события используют Telegram-авторизацию без идентификатора студента в URL', async t => {
+  const { recordSignal } = await import('./http-api.js');
   const previous = globalThis.Telegram;
   t.after(() => { globalThis.Telegram = previous; });
   globalThis.Telegram = undefined;
   const spy = t.mock.method(globalThis, 'fetch', async path => {
-    if (path.endsWith('analytics-access')) return Response.json({ export: true });
-    if (path.includes('/export?')) return new Response('С;По', { headers: { 'Content-Type': 'text/csv' } });
     return new Response(null, { status: 204 });
   });
   await recordSignal('activity', 'abc', 'view');
   assert.equal(spy.mock.calls.length, 0);
   globalThis.Telegram = { WebApp: { initData: 'test-data' } };
-  assert.equal((await analyticsAccess()).export, true);
   await recordSignal('activity', 'abc', 'outbound');
-  const file = await analyticsCSV('2026-12-01', '2026-12-13');
-  assert.equal(await file.text(), 'С;По');
-  assert.deepEqual(spy.mock.calls.map(c => c.arguments[0]), [
-    '/api/me/analytics-access', '/api/me/analytics/activity/abc/outbound',
-    '/api/directorate/analytics/export?from=2026-12-01&to=2026-12-13',
-  ]);
+  assert.deepEqual(spy.mock.calls.map(c => c.arguments[0]), ['/api/me/analytics/activity/abc/outbound']);
   assert.ok(spy.mock.calls.every(c => c.arguments[1].headers.Authorization === 'tma test-data'));
 });
 
@@ -199,18 +191,9 @@ test('менторство запрашивает программу, списо
   ]);
 });
 
-test('отправка отчёта принимает только даты, адресат определяется на сервере', async t => {
-  const { sendAnalytics } = await import('./http-api.js');
-  const previous = globalThis.Telegram;
-  t.after(() => { globalThis.Telegram = previous; });
-  globalThis.Telegram = { WebApp: { initData: 'signed' } };
-  const spy = t.mock.method(globalThis, 'fetch', async () => Response.json({ sent: true }));
-  assert.deepEqual(await sendAnalytics('2026-12-07', '2026-12-13'), { sent: true });
-  const [path, options] = spy.mock.calls[0].arguments;
-  assert.equal(path, '/api/directorate/analytics/send?from=2026-12-07&to=2026-12-13');
-  assert.equal(options.method, 'POST');
-  assert.equal(options.body, undefined);
-  assert.equal(options.headers.Authorization, 'tma signed');
+test('модуль API не экспортирует отчёты для дирекции', async () => {
+  const api = await import('./index.js');
+  for (const name of ['analyticsAccess', 'analyticsCSV', 'sendAnalytics']) assert.equal(name in api, false);
 });
 
 test('перезачёт: черновик создаётся POST, правка и отправка идут PUT, ошибки сохраняют код', async t => {

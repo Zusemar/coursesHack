@@ -34,7 +34,7 @@ export const {
 
 export const { advanceOnboarding, skipOnboarding } = http;
 export const getCalendarWindow = isMock ? client.getCalendar : http.getCalendarWindow;
-export const { analyticsAccess, analyticsCSV, sendAnalytics, recordSignal } = http;
+export const { recordSignal } = http;
 export const { getCreditOptions, listCreditApplications, getCreditApplication, saveCreditApplication } = client;
 
 export function createSignalTracker(inTelegram) {
