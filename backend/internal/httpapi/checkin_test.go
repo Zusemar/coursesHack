@@ -153,7 +153,7 @@ INSERT INTO activity_sessions(id,activity_id,starts_at,ends_at) VALUES
 		t.Fatal(stats)
 	}
 	rows, err := catalog.Report(ctx, day.Add(-time.Hour), day.Add(time.Hour))
-	if err != nil || len(rows) == 0 || rows[0][len(rows[0])-1] != "2" {
+	if err != nil || len(rows) == 0 || rows[0][23] /* Посещения */ != "2" {
 		t.Fatal(rows, err)
 	}
 }

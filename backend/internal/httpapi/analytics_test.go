@@ -116,9 +116,32 @@ func TestPostgresDirectorate(t *testing.T) {
 		t.Fatalf("conversions: %v", rows[1])
 	}
 	for _, row := range rows {
-		if row[4] == "go-hack" && (row[5] != "' =1+1;Test" || strings.Join(row[18:], ",") != "1,3,2,,100.0,33.3,1,0") {
+		if row[4] == "go-hack" && (row[5] != "' =1+1;Test" || strings.Join(row[18:26], ",") != "1,3,2,,100.0,33.3,1,0") {
 			t.Fatalf("card %v", row)
 		}
+	}
+	for _, path := range []string{"app/launch/open", "app/catalog/open", "app/catalog/open", "activity/old/impression", "activity/old/impression"} {
+		if resp := profileRequest(router, "POST", "/api/me/analytics/"+path, "", "", student); resp.Code != 204 {
+			t.Fatal(resp.Body.String())
+		}
+	}
+	requireAPIError(t, profileRequest(router, "POST", "/api/me/analytics/app/private/open", "", "", student), 400, "INVALID_ARGUMENT")
+	if _, err := pool.Exec(ctx, `INSERT INTO analytics_events(user_id,entity,item_id,action,occurred_at)
+ SELECT 3002,'app','launch','open',now()-d*interval '1 day' FROM unnest(array[9,8,2]) d
+ UNION ALL SELECT 3001,'app','launch','open',now()-interval '10 days'`); err != nil {
+		t.Fatal(err)
+	}
+	repo := postgres.NewCatalogRepository(pool)
+	w, _ := service.ParseReportWindow(now.AddDate(0, 0, -12).Format(time.DateOnly), day, zone)
+	report, err := repo.Report(ctx, w.From, w.Until)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(report[0][24:], ","); got != "1,100.0,100.0,100.0,2,1,1,2,50.0,50.0,Каталог 1,2,2" {
+		t.Fatalf("reach %s", got)
+	}
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM analytics_events WHERE action='impression' OR item_id='catalog'").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("deduplication %d %v", count, err)
 	}
 	if _, err := pool.Exec(ctx, "DELETE FROM users WHERE telegram_id=3002"); err != nil {
 		t.Fatal(err)

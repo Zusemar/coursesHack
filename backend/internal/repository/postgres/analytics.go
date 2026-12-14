@@ -15,9 +15,9 @@ func (r *CatalogRepository) RecordSignal(ctx context.Context, uid int64, entity,
 	_, err := r.db.Exec(ctx, `
  INSERT INTO analytics_events(user_id,entity,item_id,action)
  SELECT telegram_id,$2,$3,$4 FROM users WHERE telegram_id=$1 AND (
- ($2='activity' AND EXISTS (SELECT 1 FROM activities WHERE id=$3 AND published_at<=now()
- AND NOT is_demo AND ($4='view' OR ($4 IN ('outbound','save') AND external AND external_url IS NOT NULL))))
- OR ($2='course' AND $4='view' AND EXISTS (SELECT 1 FROM courses WHERE id=$3 AND published_at<=now() AND NOT is_demo)))
+ ($2='app' AND $4='open') OR ($2='activity' AND EXISTS (SELECT 1 FROM activities WHERE id=$3 AND published_at<=now()
+ AND NOT is_demo AND ($4 IN ('view','impression') OR ($4 IN ('outbound','save') AND external AND external_url IS NOT NULL))))
+ OR ($2='course' AND $4 IN ('view','impression') AND EXISTS (SELECT 1 FROM courses WHERE id=$3 AND published_at<=now() AND NOT is_demo)))
  AND ($4 <> 'save' OR NOT EXISTS (
    SELECT 1 FROM analytics_events WHERE user_id=$1 AND entity=$2 AND item_id=$3 AND action='save'
      AND occurred_at >= date_trunc('day',now(),'Europe/Moscow')))

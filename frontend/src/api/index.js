@@ -50,7 +50,7 @@ export function createSignalTracker(inTelegram) {
   async function record(entity, id, action) {
     if (!inTelegram) return;
     if (isMock) {
-      if (!withImports || entity !== 'activity' || !id.startsWith('ext-')) return;
+      if (!withImports || (entity !== 'app' && (entity !== 'activity' || !id.startsWith('ext-')))) return;
       if (!await start()) return;
     }
     await http.recordSignal(entity, id, action);

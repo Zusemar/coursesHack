@@ -74,7 +74,15 @@ func WithAnalytics(store analyticsStore, zone *time.Location, allowed map[int64]
 		personal.Post("/api/directorate/analytics/send", handleReport)
 		personal.Post("/api/me/analytics/{entity}/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
 			entity, id, action := chi.URLParam(r, "entity"), chi.URLParam(r, "id"), chi.URLParam(r, "action")
-			if (entity != "activity" && entity != "course") || len(id) > 100 || (action != "view" && !((action == "outbound" || action == "save") && entity == "activity")) || hasRequestBody(r) || r.URL.RawQuery != "" {
+			valid := (entity == "activity" || entity == "course") && (action == "view" || action == "impression") ||
+				entity == "activity" && (action == "outbound" || action == "save")
+			if entity == "app" && action == "open" {
+				switch id {
+				case "launch", "home", "catalog", "my", "profile", "mentors", "stats", "credits":
+					valid = true
+				}
+			}
+			if !valid || len(id) > 100 || hasRequestBody(r) || r.URL.RawQuery != "" {
 				writeAPIError(w, 400, "INVALID_ARGUMENT", "Недопустимый сигнал")
 				return
 			}

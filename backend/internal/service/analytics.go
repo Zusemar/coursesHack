@@ -25,7 +25,7 @@ func ParseReportWindow(from, to string, zone *time.Location) (ReportWindow, erro
 	return ReportWindow{a, b.AddDate(0, 0, 1)}, nil
 }
 
-var reportColumns = []string{"С", "По", "Срез", "Тип", "Код карточки", "Название", "Тема", "Организатор", "Регистрация", "Новые профили", "Активированные новички", "Вовлечённые", "Открыли", "Сохранили", "Записались", "Записались после сохранения", "Отмены", "Перешли к организатору", "Записано сейчас", "Вместимость", "Свободно", "Активация новичков (%)", "Сохранение в запись (%)", "Заполненность (%)", "Сохранили внутренние карточки", "Посещения"}
+var reportColumns = []string{"С", "По", "Срез", "Тип", "Код карточки", "Название", "Тема", "Организатор", "Регистрация", "Новые профили", "Активированные новички", "Вовлечённые", "Открыли", "Сохранили", "Записались", "Записались после сохранения", "Отмены", "Перешли к организатору", "Записано сейчас", "Вместимость", "Свободно", "Активация новичков (%)", "Сохранение в запись (%)", "Заполненность (%)", "Сохранили внутренние карточки", "Посещения", "Увидели", "CTR (%)", "Открытие в сохранение (%)", "Открытие в переход (%)", "Активные за период", "DAU", "WAU", "MAU", "D1 (%)", "D7 (%)", "Разделы по людям", "База D1", "База D7"}
 
 func (p ReportWindow) CSV(ctx context.Context, store ReportReader) ([]byte, error) {
 	data, _, err := p.Export(ctx, store)
@@ -63,6 +63,16 @@ func (p ReportWindow) Export(ctx context.Context, store ReportReader) ([]byte, s
 	if total[activationRate] != "" {
 		activation = total[activationRate] + "%"
 	}
+	percent := func(i int) string {
+		if total[i] == "" {
+			return "—"
+		}
+		return total[i] + "%"
+	}
+	sections := total[34]
+	if sections == "" {
+		sections = "—"
+	}
 	caption := fmt.Sprintf(`ITAM · %s — %s МСК
 
 Новые профили · %s
@@ -81,7 +91,17 @@ func (p ReportWindow) Export(ctx context.Context, store ReportReader) ([]byte, s
 			caption += fmt.Sprintf("\n%s · %s / %s / %s", label, row[viewed], row[saved], row[outbound])
 		}
 	}
-	caption += "\n\nДействия считаются по людям, посещения по отметкам. Переход не подтверждает отклик. Демо-карточки исключены."
+	caption += fmt.Sprintf(`
+
+Активные за период · %s
+DAU / WAU / MAU · %s / %s / %s
+Возврат D1 / D7 · %s / %s
+Увидели · %s · CTR %s
+Из открытий в сохранение · %s
+В переход к организатору · %s
+Разделы · %s
+Прочерк означает, что пока нет данных`, total[28], total[29], total[30], total[31], percent(32), percent(33), total[24], percent(25), percent(26), percent(27), sections)
+	caption += "\n\nЛюди уникальны, посещения по отметкам. Переход не означает отклик. Без демо-карточек."
 	return data, caption, nil
 }
 

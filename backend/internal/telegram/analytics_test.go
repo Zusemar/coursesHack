@@ -12,7 +12,7 @@ import (
 type fakeReport struct{}
 
 func (fakeReport) Report(_ context.Context, from, until time.Time) ([][]string, error) {
-	row := make([]string, 24)
+	row := make([]string, 37)
 	row[0] = "Всего"
 	row[7] = "42"
 	return [][]string{row}, nil

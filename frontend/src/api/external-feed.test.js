@@ -101,9 +101,10 @@ test('в Telegram гибридный режим подтверждает про�
   await api.createSignalTracker(false).record('activity', event.id, 'view');
   const tracker = api.createSignalTracker(true);
   tracker.start();
+  await tracker.record('app','catalog','open');
   await tracker.record('course', 'demo', 'view');
   await tracker.record('activity', 'mock', 'outbound');
-  for (const action of ['view', 'save', 'outbound']) await tracker.record('activity', event.id, action);
-  assert.deepEqual(requests, ['/api/me', ...['view', 'save', 'outbound'].map(action =>
+  for (const action of ['impression', 'view', 'save', 'outbound']) await tracker.record('activity', event.id, action);
+  assert.deepEqual(requests, ['/api/me', '/api/me/analytics/app/catalog/open', ...['impression', 'view', 'save', 'outbound'].map(action =>
     '/api/me/analytics/activity/' + event.id + '/' + action)].map(url => [url, 'tma fixture']));
 });

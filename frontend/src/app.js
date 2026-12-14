@@ -1,3 +1,4 @@
+import { observeReach } from './reach.js';
 import { clubLogoUrl, courseCover, warmCatalogArt } from './catalog-art.js';
 import { checkinOptions, parseCheckinQR } from './checkin.js';
 import { reportForm, bindReport } from './report.js';
@@ -1909,6 +1910,7 @@ async function render() {
         const user = await api.getMe();
         if (token !== ui.token) return;
         ui.httpUser = user;
+        trackSignal('app', 'launch', 'open');
       }
       if (!ui.httpUser.onboarded) {
         // Оставляем целевой hash на месте, чтобы сохранить ссылку при перезагрузке.
@@ -1952,6 +1954,7 @@ async function render() {
     else if (section === 'mentor') await renderMentor(id, token);
     else if (section === 'mentor-request') await renderMentorRequest(id, token);
     else location.replace('#/');
+    if (token === ui.token) recordSection(section);
   } catch (error) {
     if (token !== ui.token) return;
     console.error(error);
@@ -2087,7 +2090,21 @@ window.addEventListener('hashchange', render);
 initTelegram();
 // In hybrid mode the demo profile stays local. Establish a verified analytics identity separately.
 const signals = api.createSignalTracker(inTelegram);
-signals.start();
+function recordSection(section) {
+  if (['', 'catalog', 'my', 'profile', 'stats', 'mentors', 'credits'].includes(section)) {
+    trackSignal('app', section || 'home', 'open');
+  }
+}
+if (inTelegram && (api.withImports || !api.isMock)) {
+  if (api.withImports) trackSignal('app', 'launch', 'open');
+  if (globalThis.IntersectionObserver) observeReach(root, trackSignal);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      trackSignal('app', 'launch', 'open');
+      recordSection(document.body.dataset.screen);
+    }
+  });
+}
 if (!applyStartParam()) render();
 warmCatalogArt();
 
