@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zusemar/coursesHack/backend/internal/dashboard"
 	"github.com/Zusemar/coursesHack/backend/internal/service"
 )
 
@@ -85,20 +86,75 @@ func (b *Bot) process(ctx context.Context, store service.ReportReader, allowed m
 		return nil
 	}
 	fields := strings.Fields(m.Text)
+	if len(fields) > 0 && fields[0] == "/analytics_help" {
+		return b.analyticsHelp(ctx, m.Chat.ID, now, "")
+	}
 	if len(fields) == 0 || fields[0] != "/analytics" {
 		return nil
 	}
-	window, err := commandWindow(fields[1:], now)
-	if err != nil {
-		return b.Send(ctx, m.Chat.ID, "Укажи число дней от 1 до 366 или две даты. Например, /analytics 30 или /analytics 2026-12-01 2026-12-14.", "")
+	args := fields[1:]
+	demo := len(args) > 0 && args[0] == "demo"
+	if demo {
+		args = args[1:]
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	if len(args) > 0 && (args[0] == "help" || args[0] == "?") {
+		return b.analyticsHelp(ctx, m.Chat.ID, now, "")
+	}
+	courses := len(args) > 0 && (args[0] == "courses" || args[0] == "course")
+	courseID := ""
+	if courses {
+		if args[0] == "course" {
+			if len(args) < 2 {
+				return b.analyticsHelp(ctx, m.Chat.ID, now, "После course нужен код курса. Его можно найти в таблице курсов.")
+			}
+			courseID = args[1]
+			args = args[2:]
+		} else {
+			args = args[1:]
+		}
+	}
+	window, err := commandWindow(args, now)
+	window.Demo = demo
+	if err != nil {
+		return b.analyticsHelp(ctx, m.Chat.ID, now, "Не удалось разобрать команду. Проверь порядок аргументов и даты.")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	data, caption, err := window.Export(ctx, store)
 	if err != nil {
 		return b.Send(ctx, m.Chat.ID, "Не удалось собрать отчёт. Попробуй позже.", "")
 	}
-	name := "itam-" + window.From.Format(time.DateOnly) + "-" + window.Until.AddDate(0, 0, -1).Format(time.DateOnly) + ".csv"
+	name := window.Filename()
+	if courses {
+		data, caption, err = dashboard.Courses(data, courseID)
+		if errors.Is(err, dashboard.ErrNoCourse) {
+			if courseID == "" {
+				return b.analyticsHelp(ctx, m.Chat.ID, now, "За этот период нет внутренних курсов в отчёте. Для примера отправь /analytics demo courses.")
+			}
+			return b.analyticsHelp(ctx, m.Chat.ID, now, "Курс не найден. Проверь его код и режим отчёта. Для примера отправь /analytics demo course backend-golang 7.")
+		}
+		if err != nil {
+			return err
+		}
+		name = "courses-" + name
+		caption += "\n\nВсе команды · /analytics_help"
+		if courseID == "" {
+			return b.SendDocument(ctx, m.Chat.ID, name, data, caption)
+		}
+	}
+	// The spreadsheet is still delivered if rendering or photo upload fails.
+	photo, photoErr := dashboard.Render(data)
+	if photoErr == nil {
+		photoErr = b.sendFile(ctx, m.Chat.ID, "sendPhoto", "photo", strings.TrimSuffix(name, ".csv")+".png", photo, "")
+	}
+	if photoErr == nil && !courses {
+		caption = "Подробная статистика по карточкам и категориям\nВсе команды · /analytics_help"
+		if window.Demo {
+			caption = "ДЕМО · " + caption
+		}
+	} else if photoErr != nil {
+		log.Print("analytics: dashboard unavailable, sending CSV with summary")
+	}
 	if err = b.SendDocument(ctx, m.Chat.ID, name, data, caption); err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -28,9 +29,16 @@ func (r *CatalogRepository) RecordSignal(ctx context.Context, uid int64, entity,
 //go:embed analytics.sql
 var analyticsSQL string
 
+//go:embed analytics_demo.sql
+var demoAnalyticsSQL string
+
 // One statement keeps current seats and period totals on the same snapshot.
-func (r *CatalogRepository) Report(ctx context.Context, from, until time.Time) ([][]string, error) {
-	rows, err := r.db.Query(ctx, analyticsSQL, from, until)
+func (r *CatalogRepository) Report(ctx context.Context, from, until time.Time, demo bool) ([][]string, error) {
+	query := analyticsSQL
+	if demo {
+		query = demoAnalyticsSQL + strings.TrimPrefix(analyticsSQL, "WITH ")
+	}
+	rows, err := r.db.Query(ctx, query, from, until)
 	if err != nil {
 		return nil, err
 	}

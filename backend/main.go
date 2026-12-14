@@ -33,7 +33,7 @@ func main() {
 	}
 }
 
-const usage = "usage: itam-api [checkin-create -session ID [-ttl 20m] [-output checkin.png]|checkin-list [SESSION]|catalog-counts|analytics-export FROM TO|expire-internships|migrate|seed-catalog|notify-preview|notify-once|import-events -source NAME FILE]"
+const usage = "usage: itam-api [checkin-create -session ID [-ttl 20m] [-output checkin.png]|checkin-list [SESSION]|catalog-counts|analytics-export FROM TO [--demo]|expire-internships|migrate|seed-catalog|notify-preview|notify-once|import-events -source NAME FILE]"
 
 func run(ctx context.Context, args []string) error {
 	command := ""
@@ -41,7 +41,7 @@ func run(ctx context.Context, args []string) error {
 		command = args[0]
 	}
 	switch {
-	case command == "checkin-create", command == "checkin-list" && len(args) <= 2, command == "import-events", command == "analytics-export" && len(args) == 3:
+	case command == "checkin-create", command == "checkin-list" && len(args) <= 2, command == "import-events", command == "analytics-export" && (len(args) == 3 || len(args) == 4 && args[3] == "--demo"):
 	case len(args) > 1:
 		return errors.New(usage)
 	case command == "expire-internships", command == "catalog-counts", command == "", command == "migrate", command == "seed-catalog", command == "notify-preview", command == "notify-once":
@@ -68,6 +68,7 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		defer pool.Close()
+		window.Demo = len(args) == 4
 		data, err := window.CSV(ctx, postgres.NewCatalogRepository(pool))
 		if err != nil {
 			return err

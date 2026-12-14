@@ -14,3 +14,7 @@ parsing:
 
 checking:
 	@sh scripts/checking.sh
+
+.PHONY: analytics-demo
+analytics-demo:
+	@DAYS="$(DAYS)" python3 scripts/analytics-demo.py

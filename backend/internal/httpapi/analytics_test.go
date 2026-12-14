@@ -73,6 +73,15 @@ func TestPostgresDirectorate(t *testing.T) {
 	if !strings.Contains(caption, "Активировались · 1 (100.0%)") || !strings.Contains(caption, "Перешли к организатору · 1") || strings.Contains(caption, "Алиса") {
 		t.Fatal(caption)
 	}
+	demo := window
+	demo.Demo = true
+	sample, label, err := demo.Export(ctx, repo)
+	if err != nil || !strings.HasPrefix(label, "ДЕМО") || !strings.HasPrefix(demo.Filename(), "itam-demo-") || strings.Count(string(sample), "ДЕМО · Синтетические данные") != 24 || strings.Contains(string(sample), "go-hack") {
+		t.Fatal("invalid demo report", err)
+	}
+	if after, err := window.CSV(ctx, repo); err != nil || string(after) != body {
+		t.Fatal("real report changed after demo")
+	}
 	for _, id := range []string{"old", "old", "go-hack"} {
 		if r := profileRequest(router, "POST", "/api/me/analytics/activity/"+id+"/save", "", "", student); r.Code != 204 {
 			t.Fatal(r.Code)
@@ -113,11 +122,11 @@ func TestPostgresDirectorate(t *testing.T) {
 		t.Fatal(err)
 	}
 	w, _ := service.ParseReportWindow(now.AddDate(0, 0, -12).Format(time.DateOnly), day, zone)
-	report, err := repo.Report(ctx, w.From, w.Until)
+	report, err := repo.Report(ctx, w.From, w.Until, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(report[0][24:], ","); got != "1,100.0,100.0,100.0,2,1,1,2,50.0,50.0,Каталог 1,2,2" {
+	if got := strings.Join(report[0][24:37], ","); got != "1,100.0,100.0,100.0,2,1,1,2,50.0,50.0,Каталог 1,2,2" {
 		t.Fatalf("reach %s", got)
 	}
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM analytics_events WHERE action='impression' OR item_id='catalog'").Scan(&count); err != nil || count != 2 {

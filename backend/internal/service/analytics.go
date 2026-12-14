@@ -11,10 +11,21 @@ import (
 )
 
 type ReportReader interface {
-	Report(context.Context, time.Time, time.Time) ([][]string, error)
+	Report(context.Context, time.Time, time.Time, bool) ([][]string, error)
 }
 
-type ReportWindow struct{ From, Until time.Time }
+type ReportWindow struct {
+	From, Until time.Time
+	Demo        bool
+}
+
+func (p ReportWindow) Filename() string {
+	prefix := "itam-"
+	if p.Demo {
+		prefix = "itam-demo-"
+	}
+	return prefix + p.From.Format(time.DateOnly) + "-" + p.Until.AddDate(0, 0, -1).Format(time.DateOnly) + ".csv"
+}
 
 func ParseReportWindow(from, to string, zone *time.Location) (ReportWindow, error) {
 	a, e1 := time.ParseInLocation(time.DateOnly, from, zone)
@@ -22,10 +33,10 @@ func ParseReportWindow(from, to string, zone *time.Location) (ReportWindow, erro
 	if e1 != nil || e2 != nil || a.Year() < 1 || b.Before(a) || !b.Before(a.AddDate(0, 0, 366)) {
 		return ReportWindow{}, errors.New("укажите даты с начала по конец периода включительно, до 366 дней")
 	}
-	return ReportWindow{a, b.AddDate(0, 0, 1)}, nil
+	return ReportWindow{From: a, Until: b.AddDate(0, 0, 1)}, nil
 }
 
-var reportColumns = []string{"С", "По", "Срез", "Тип", "Код карточки", "Название", "Тема", "Организатор", "Регистрация", "Новые профили", "Активированные новички", "Вовлечённые", "Открыли", "Сохранили", "Записались", "Записались после сохранения", "Отмены", "Перешли к организатору", "Записано сейчас", "Вместимость", "Свободно", "Активация новичков (%)", "Сохранение в запись (%)", "Заполненность (%)", "Сохранили внутренние карточки", "Посещения", "Увидели", "CTR (%)", "Открытие в сохранение (%)", "Открытие в переход (%)", "Активные за период", "DAU", "WAU", "MAU", "D1 (%)", "D7 (%)", "Разделы по людям", "База D1", "База D7"}
+var reportColumns = []string{"С", "По", "Срез", "Тип", "Код карточки", "Название", "Тема", "Организатор", "Регистрация", "Новые профили", "Активированные новички", "Вовлечённые", "Открыли", "Сохранили", "Записались", "Записались после сохранения", "Отмены", "Перешли к организатору", "Записано сейчас", "Вместимость", "Свободно", "Активация новичков (%)", "Сохранение в запись (%)", "Заполненность (%)", "Сохранили внутренние карточки", "Посещения", "Увидели", "CTR (%)", "Открытие в сохранение (%)", "Открытие в переход (%)", "Активные за период", "DAU", "WAU", "MAU", "D1 (%)", "D7 (%)", "Разделы по людям", "База D1", "База D7", "Посетили", "Открыли и записались (%)"}
 
 func (p ReportWindow) CSV(ctx context.Context, store ReportReader) ([]byte, error) {
 	data, _, err := p.Export(ctx, store)
@@ -34,7 +45,7 @@ func (p ReportWindow) CSV(ctx context.Context, store ReportReader) ([]byte, erro
 
 // Export builds the attachment and its Telegram caption from the same snapshot.
 func (p ReportWindow) Export(ctx context.Context, store ReportReader) ([]byte, string, error) {
-	rows, err := store.Report(ctx, p.From, p.Until)
+	rows, err := store.Report(ctx, p.From, p.Until, p.Demo)
 	if err != nil {
 		return nil, "", err
 	}
@@ -102,6 +113,9 @@ DAU / WAU / MAU · %s / %s / %s
 Разделы · %s
 Прочерк означает, что пока нет данных`, total[28], total[29], total[30], total[31], percent(32), percent(33), total[24], percent(25), percent(26), percent(27), sections)
 	caption += "\n\nЛюди уникальны, посещения по отметкам. Переход не означает отклик. Без демо-карточек."
+	if p.Demo {
+		caption = "ДЕМО · Синтетические данные\n" + strings.TrimSuffix(caption, " Без демо-карточек.")
+	}
 	return data, caption, nil
 }
 
@@ -111,7 +125,11 @@ func encodeReport(p ReportWindow, rows [][]string) ([]byte, error) {
 	w := csv.NewWriter(&buf)
 	w.Comma = ';'
 	w.UseCRLF = true
-	if err := w.Write(reportColumns); err != nil {
+	columns := reportColumns
+	if p.Demo {
+		columns = append(append([]string{}, columns...), "Источник данных")
+	}
+	if err := w.Write(columns); err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
@@ -125,6 +143,9 @@ func encodeReport(p ReportWindow, rows [][]string) ([]byte, error) {
 				value = "'" + value
 			}
 			record = append(record, value)
+		}
+		if p.Demo {
+			record = append(record, "ДЕМО · Синтетические данные")
 		}
 		if err := w.Write(record); err != nil {
 			return nil, err

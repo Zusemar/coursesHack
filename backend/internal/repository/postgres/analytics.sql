@@ -105,7 +105,10 @@ SELECT CASE WHEN grouping(kind)=1 THEN 'Всего' WHEN grouping(id)=1 THEN 'К
           WHEN 'mentors' THEN 'Менторы' WHEN 'stats' THEN 'Статистика' WHEN 'credits' THEN 'Перезачёты' END
           || ' ' || users::text, ', ' ORDER BY users DESC,item_id) FROM sections) END,
        CASE WHEN grouping(kind)=1 THEN (SELECT eligible FROM retention WHERE n=1)::text END,
-       CASE WHEN grouping(kind)=1 THEN (SELECT eligible FROM retention WHERE n=7)::text END
+       CASE WHEN grouping(kind)=1 THEN (SELECT eligible FROM retention WHERE n=7)::text END,
+       count(DISTINCT user_id) FILTER(WHERE visits>0)::text,
+       round(100.0*count(DISTINCT user_id) FILTER(WHERE viewed AND registered IS NOT NULL AND NOT external)
+          /nullif(count(DISTINCT user_id) FILTER(WHERE viewed AND NOT external),0),1)::text
 FROM facts
 GROUP BY GROUPING SETS ((),(kind),(kind,entity,id,title,topic,organizer,external,occupied,capacity))
 ORDER BY grouping(kind) DESC,grouping(id) DESC,kind,title,id

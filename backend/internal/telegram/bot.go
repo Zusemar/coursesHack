@@ -71,6 +71,10 @@ func (b *Bot) Send(ctx context.Context, chatID int64, text, buttonURL string) er
 }
 
 func (b *Bot) SendDocument(ctx context.Context, chatID int64, filename string, data []byte, caption string) error {
+	return b.sendFile(ctx, chatID, "sendDocument", "document", filename, data, caption)
+}
+
+func (b *Bot) sendFile(ctx context.Context, chatID int64, method, field, filename string, data []byte, caption string) error {
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	if err := writer.WriteField("chat_id", strconv.FormatInt(chatID, 10)); err != nil {
@@ -79,7 +83,7 @@ func (b *Bot) SendDocument(ctx context.Context, chatID int64, filename string, d
 	if err := writer.WriteField("caption", caption); err != nil {
 		return err
 	}
-	part, err := writer.CreateFormFile("document", filename)
+	part, err := writer.CreateFormFile(field, filename)
 	if err != nil {
 		return err
 	}
@@ -89,7 +93,7 @@ func (b *Bot) SendDocument(ctx context.Context, chatID int64, filename string, d
 	if err = writer.Close(); err != nil {
 		return err
 	}
-	return b.post(ctx, "sendDocument", writer.FormDataContentType(), &body)
+	return b.post(ctx, method, writer.FormDataContentType(), &body)
 }
 
 func (b *Bot) post(ctx context.Context, method, contentType string, body io.Reader) error {

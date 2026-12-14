@@ -152,7 +152,7 @@ INSERT INTO activity_sessions(id,activity_id,starts_at,ends_at) VALUES
 	if stats.Visits != 2 || stats.Courses != 1 || stats.Registrations != 1 {
 		t.Fatal(stats)
 	}
-	rows, err := catalog.Report(ctx, day.Add(-time.Hour), day.Add(time.Hour))
+	rows, err := catalog.Report(ctx, day.Add(-time.Hour), day.Add(time.Hour), false)
 	if err != nil || len(rows) == 0 || rows[0][23] /* Посещения */ != "2" {
 		t.Fatal(rows, err)
 	}
