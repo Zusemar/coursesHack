@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -27,10 +28,64 @@ func ParseReportWindow(from, to string, zone *time.Location) (ReportWindow, erro
 var reportColumns = []string{"С", "По", "Срез", "Тип", "Код карточки", "Название", "Тема", "Организатор", "Регистрация", "Новые профили", "Активированные новички", "Вовлечённые", "Открыли", "Сохранили", "Записались", "Записались после сохранения", "Отмены", "Перешли к организатору", "Записано сейчас", "Вместимость", "Свободно", "Активация новичков (%)", "Сохранение в запись (%)", "Заполненность (%)", "Сохранили внутренние карточки", "Посещения"}
 
 func (p ReportWindow) CSV(ctx context.Context, store ReportReader) ([]byte, error) {
+	data, _, err := p.Export(ctx, store)
+	return data, err
+}
+
+// Export builds the attachment and its Telegram caption from the same snapshot.
+func (p ReportWindow) Export(ctx context.Context, store ReportReader) ([]byte, string, error) {
 	rows, err := store.Report(ctx, p.From, p.Until)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
+	data, err := encodeReport(p, rows)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(rows) == 0 || rows[0][0] != "Всего" {
+		return nil, "", errors.New("missing analytics totals")
+	}
+	// Rows omit the two dates prepended by encodeReport.
+	const (
+		slice          = 0
+		kind           = 1
+		newProfiles    = 7
+		activated      = 8
+		viewed         = 10
+		saved          = 11
+		registered     = 12
+		outbound       = 15
+		activationRate = 19
+		visits         = 23
+	)
+	total := rows[0]
+	activation := "нет новых профилей"
+	if total[activationRate] != "" {
+		activation = total[activationRate] + "%"
+	}
+	caption := fmt.Sprintf(`ITAM · %s — %s МСК
+
+Новые профили · %s
+Активировались · %s (%s)
+
+Открыли карточки · %s
+Сохранили · %s
+Записались · %s
+Перешли к организатору · %s
+Посещений по чекинам · %s
+
+По категориям · открыли / сохранили / перешли`, p.From.Format("02.01.2006"), p.Until.AddDate(0, 0, -1).Format("02.01.2006"), total[newProfiles], total[activated], activation, total[viewed], total[saved], total[registered], total[outbound], total[visits])
+	labels := map[string]string{"course": "Курсы", "hackathon": "Хакатоны", "meetup": "Митапы", "internship": "Стажировки"}
+	for _, row := range rows {
+		if label := labels[row[kind]]; row[slice] == "Категория" && label != "" {
+			caption += fmt.Sprintf("\n%s · %s / %s / %s", label, row[viewed], row[saved], row[outbound])
+		}
+	}
+	caption += "\n\nДействия считаются по людям, посещения по отметкам. Переход не подтверждает отклик. Демо-карточки исключены."
+	return data, caption, nil
+}
+
+func encodeReport(p ReportWindow, rows [][]string) ([]byte, error) {
 	var buf bytes.Buffer
 	buf.WriteString("\xef\xbb\xbf")
 	w := csv.NewWriter(&buf)

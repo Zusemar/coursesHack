@@ -1033,7 +1033,7 @@ async function renderProfile(token) {
     guest ? [] : api.listCreditApplications().catch(() => []),
     guest ? [] : api.listMentorRequests().catch(() => []),
     api.getNotificationSettings().catch(() => null),
-    api.isMock ? null : api.analyticsAccess().catch(() => null),
+    inTelegram && (!api.isMock || api.withImports) ? api.analyticsAccess().catch(() => null) : null,
   ]);
   if (token !== ui.token) return;
   const creditNote = credits.some(item => item.status === 'changes')
@@ -1057,7 +1057,7 @@ async function renderProfile(token) {
       </span>
     </a>` : ''}
     ${stats && api.isMock ? `<a class="summary" href="#/stats">
-      <span class="summary-head"><strong>Моя активность</strong>${icons.arrowRight(18)}</span>
+      <span class="summary-head"><strong>Моя активность · демо</strong>${icons.arrowRight(18)}</span>
       <span class="summary-nums">
         <span><b>${stats.visits}</b><small>${plural(stats.visits, 'посещение', 'посещения', 'посещений')}</small></span>
         <span><b>${stats.hours}</b><small>${plural(stats.hours, 'час', 'часа', 'часов')}</small></span>
@@ -1142,7 +1142,7 @@ async function renderStats(token) {
 
   page(`
     ${innerBar('Профиль')}
-    <div class="section-head"><h1 class="title tight">Моя статистика</h1></div>
+    <div class="section-head"><h1 class="title tight">Моя статистика · демо</h1></div>
     <div class="chips" role="group" aria-label="Период">
       ${periods.map(([id, label]) => `<button class="chip ${period === id ? 'on' : ''}" type="button" data-action="stats-period" data-period="${id}" aria-pressed="${period === id}">${label}</button>`).join('')}
     </div>
@@ -1601,6 +1601,7 @@ async function togglePlan(control) {
   const add = control.dataset.action === 'plan';
   try {
     await (add ? api.addToPlans(control.dataset.id) : api.removeFromPlans(control.dataset.id));
+    if (add && api.withImports) trackSignal('activity', control.dataset.id, 'save');
     haptic(add ? 'success' : 'light');
     toast(add ? 'Добавлено в планы' : 'Убрано из планов');
     render();
@@ -2084,9 +2085,12 @@ root.addEventListener('keydown', event => {
 
 window.addEventListener('hashchange', render);
 initTelegram();
+// In hybrid mode the demo profile stays local. Establish a verified analytics identity separately.
+const signals = api.createSignalTracker(inTelegram);
+signals.start();
 if (!applyStartParam()) render();
 warmCatalogArt();
 
 function trackSignal(entity, id, action) {
-  if (!api.isMock && !guest) api.recordSignal(entity, id, action).catch(() => {});
+  signals.record(entity, id, action).catch(() => {});
 }

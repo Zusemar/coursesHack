@@ -81,3 +81,29 @@ test('смешанный режим сохраняет демо, добавля�
   await api.removeFromPlans(event.id);
   assert.equal(request.mock.callCount(), 1);
 });
+
+test('в Telegram гибридный режим подтверждает профиль один раз и отправляет только действия с импортом', async t => {
+  const { location, Telegram } = globalThis;
+  t.after(() => {
+    if (location === undefined) delete globalThis.location;
+    else globalThis.location = location;
+    if (Telegram === undefined) delete globalThis.Telegram;
+    else globalThis.Telegram = Telegram;
+  });
+  globalThis.location = { search: '?api=http' };
+  globalThis.Telegram = { WebApp: { initData: 'fixture' } };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    requests.push([url, opts.headers.Authorization]);
+    return Response.json({});
+  });
+  const api = await import('./index.js?signals');
+  await api.createSignalTracker(false).record('activity', event.id, 'view');
+  const tracker = api.createSignalTracker(true);
+  tracker.start();
+  await tracker.record('course', 'demo', 'view');
+  await tracker.record('activity', 'mock', 'outbound');
+  for (const action of ['view', 'save', 'outbound']) await tracker.record('activity', event.id, action);
+  assert.deepEqual(requests, ['/api/me', ...['view', 'save', 'outbound'].map(action =>
+    '/api/me/analytics/activity/' + event.id + '/' + action)].map(url => [url, 'tma fixture']));
+});

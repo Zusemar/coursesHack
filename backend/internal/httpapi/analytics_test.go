@@ -14,13 +14,15 @@ import (
 )
 
 type testReportSender struct {
-	id   int64
-	file string
-	data []byte
-	err  error
+	id      int64
+	file    string
+	caption string
+	data    []byte
+	err     error
 }
 
-func (s *testReportSender) SendDocument(_ context.Context, id int64, file string, data []byte) error {
+func (s *testReportSender) SendDocument(_ context.Context, id int64, file string, data []byte, caption string) error {
+	s.caption = caption
 	s.id, s.file, s.data = id, file, data
 	return s.err
 }
@@ -82,8 +84,19 @@ func TestPostgresDirectorate(t *testing.T) {
 		t.Fatal("unauthorized delivery")
 	}
 	sent := profileRequest(router, "POST", sendPath, "", "", staff)
+	if !strings.Contains(sender.caption, "Активировались · 1 (100.0%)") || !strings.Contains(sender.caption, "Перешли к организатору · 1") || strings.Contains(sender.caption, "Алиса") {
+		t.Fatal(sender.caption)
+	}
 	if sent.Code != 200 || sender.id != 3001 || string(sender.data) != body || sender.file != "itam-"+day+"-"+day+".csv" {
 		t.Fatal("invalid report delivery", sent.Code)
+	}
+	for _, id := range []string{"old", "old", "go-hack"} {
+		if r := profileRequest(router, "POST", "/api/me/analytics/activity/"+id+"/save", "", "", student); r.Code != 204 {
+			t.Fatal(r.Code)
+		}
+	}
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM analytics_events WHERE action='save' AND item_id='old' AND user_id=3002").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("external saves %d %v", count, err)
 	}
 	sender.err = service.ErrRecipientUnavailable
 	requireAPIError(t, profileRequest(router, "POST", sendPath, "", "", staff), 409, "CHAT_UNAVAILABLE")

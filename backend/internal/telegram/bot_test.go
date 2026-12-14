@@ -69,7 +69,7 @@ func TestBotSend(t *testing.T) {
 
 func TestSendDocument(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" || r.URL.Path != "/bot"+testToken+"/sendDocument" || r.FormValue("chat_id") != "125" {
+		if r.Method != "POST" || r.URL.Path != "/bot"+testToken+"/sendDocument" || r.FormValue("chat_id") != "125" || r.FormValue("caption") != "Сводка" {
 			t.Error("wrong recipient or route")
 		}
 		file, h, err := r.FormFile("document")
@@ -85,7 +85,7 @@ func TestSendDocument(t *testing.T) {
 		w.Write([]byte(`{"ok":true}`))
 	}))
 	defer server.Close()
-	if err := NewBot(testToken, server.URL).SendDocument(context.Background(), 125, "itam.csv", []byte("тест;CSV")); err != nil {
+	if err := NewBot(testToken, server.URL).SendDocument(context.Background(), 125, "itam.csv", []byte("тест;CSV"), "Сводка"); err != nil {
 		t.Fatal(err)
 	}
 }

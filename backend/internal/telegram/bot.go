@@ -70,10 +70,13 @@ func (b *Bot) Send(ctx context.Context, chatID int64, text, buttonURL string) er
 	return b.post(ctx, "sendMessage", "application/json", bytes.NewReader(payload))
 }
 
-func (b *Bot) SendDocument(ctx context.Context, chatID int64, filename string, data []byte) error {
+func (b *Bot) SendDocument(ctx context.Context, chatID int64, filename string, data []byte, caption string) error {
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	if err := writer.WriteField("chat_id", strconv.FormatInt(chatID, 10)); err != nil {
+		return err
+	}
+	if err := writer.WriteField("caption", caption); err != nil {
 		return err
 	}
 	part, err := writer.CreateFormFile("document", filename)

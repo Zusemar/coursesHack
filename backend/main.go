@@ -17,6 +17,7 @@ import (
 	"github.com/Zusemar/coursesHack/backend/internal/importer"
 	"github.com/Zusemar/coursesHack/backend/internal/repository/postgres"
 	"github.com/Zusemar/coursesHack/backend/internal/service"
+	"github.com/Zusemar/coursesHack/backend/internal/telegram"
 	"github.com/Zusemar/coursesHack/backend/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -113,6 +114,15 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	cancel()
+	if os.Getenv("ANALYTICS_POLLING") == "on" && cfg.TelegramBotToken != "" && len(cfg.Directorate) > 0 {
+		commands, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			telegram.NewBot(cfg.TelegramBotToken, "").PollAnalytics(commands, postgres.NewCatalogRepository(pool), cfg.Directorate, moscow)
+		}()
+		defer func() { stop(); <-done }()
+	}
 	if notificationsAvailable(cfg) {
 		workerCtx, stopWorker := context.WithCancel(ctx)
 		done := make(chan struct{})

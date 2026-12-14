@@ -1,7 +1,7 @@
 import { analyticsCSV, sendAnalytics } from './api/index.js';
 import { addDays, todayKey, calendarDate } from './format.js';
 
-const periods = [[7, '7 дней'], [30, '30 дней'], [0, 'Свой период']];
+const periods = [[1, 'Сегодня'], [7, '7 дней'], [30, '30 дней'], [0, 'Даты']];
 
 export function reportForm() {
   const end = todayKey();
@@ -15,7 +15,8 @@ export function reportForm() {
       <label class="field"><span>По</span><input required name="to" type="date" value="${end}"></label>
     </div>
     <small data-range></small>
-    <button class="btn orange" type="submit" value="send">Получить в чате с ботом</button>
+    <small>В сообщении будут итоги и разбивка по категориям. В файле — данные по каждой карточке без имён участников.</small>
+    <button class="btn orange" type="submit" value="send">Сводка и CSV в Telegram</button>
     <button class="link center" type="submit" value="download">Скачать CSV</button>
     <div role="status" aria-live="polite"></div>
     <button class="link center" type="button" data-share hidden>Поделиться файлом</button>
@@ -37,7 +38,7 @@ export function bindReport(form) {
     share.hidden = true;
     file = undefined;
     range.textContent = dates.hidden
-      ? `${calendarDate(from.value)} – ${calendarDate(to.value)} · МСК`
+      ? `${calendarDate(from.value)}${from.value === to.value ? "" : " – " + calendarDate(to.value)} · МСК`
       : 'До 366 дней включительно · МСК';
   }
 
@@ -55,7 +56,7 @@ export function bindReport(form) {
     reset();
   }
 
-  select(30);
+  select(7);
   form.addEventListener('input', reset);
   form.querySelectorAll('[data-days]').forEach(button =>
     button.addEventListener('click', () => select(Number(button.dataset.days))));
@@ -81,7 +82,7 @@ export function bindReport(form) {
     try {
       if (send) {
         await sendAnalytics(start, end);
-        status.textContent = 'Отчёт отправлен в личный чат с ботом.';
+        status.textContent = 'Сводка и CSV отправлены в личный чат с ботом.';
         return;
       }
       const blob = await analyticsCSV(start, end);

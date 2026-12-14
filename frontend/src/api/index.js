@@ -36,3 +36,24 @@ export const { advanceOnboarding, skipOnboarding } = http;
 export const getCalendarWindow = isMock ? client.getCalendar : http.getCalendarWindow;
 export const { analyticsAccess, analyticsCSV, sendAnalytics, recordSignal } = http;
 export const { getCreditOptions, listCreditApplications, getCreditApplication, saveCreditApplication } = client;
+
+export function createSignalTracker(inTelegram) {
+  let profile;
+  function start() {
+    if (!inTelegram || !withImports) return;
+    profile ??= http.getMe().then(() => true).catch(() => {
+      profile = undefined;
+      return false;
+    });
+    return profile;
+  }
+  async function record(entity, id, action) {
+    if (!inTelegram) return;
+    if (isMock) {
+      if (!withImports || entity !== 'activity' || !id.startsWith('ext-')) return;
+      if (!await start()) return;
+    }
+    await http.recordSignal(entity, id, action);
+  }
+  return { start, record };
+}
